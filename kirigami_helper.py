@@ -8,6 +8,8 @@ files the page makes to desktop apps:
     python3 kirigami_helper.py
 
 then use the page at http://localhost:8112 and press "Send to LightBurn".
+The hosted Bits to Atoms tools (the kirigami makers and hatchlab, on
+duanntopology.github.io and inside bits-to-atoms.com) find it on this port too.
 
 What it does and does not do
   - Listens on 127.0.0.1 only. Nothing on the network can reach it.
@@ -38,6 +40,8 @@ MAX_BYTES = 64 * 1024 * 1024
 LB_SEND_PORT, LB_REPLY_PORT = 19840, 19841
 PING_WAIT, LOAD_WAIT = 4.0, 20.0  # seconds to wait for LightBurn's answers
 MAC, WIN = sys.platform == 'darwin', sys.platform.startswith('win')
+# where the Bits to Atoms tools are hosted (the kirigami makers and hatchlab): those pages may use the helper too
+HOSTED = ('https://duanntopology.github.io',)
 
 # id -> label, where to look for it, which files it takes
 APPS = [
@@ -358,6 +362,7 @@ def main():
     server.outbox = os.path.abspath(os.path.expanduser(args.out))
     server.lock = threading.Lock()
     server.origins = {'http://localhost:%d' % args.port, 'http://127.0.0.1:%d' % args.port}
+    server.origins.update(HOSTED)
     server.origins.update(o.rstrip('/') for o in args.allow_origin)
     url = 'http://localhost:%d' % args.port
     print('Kirigami pop-up maker: %s' % url)
