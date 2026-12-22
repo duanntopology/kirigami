@@ -38,3 +38,7 @@ Experimental. The geometry is checked in software; the tab and slot sizes of the
 not been tuned on real card yet.
 
 Duann Scott, Bits to Atoms
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

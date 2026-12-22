@@ -5,6 +5,7 @@
 !/.gitignore
 !/.nojekyll
 !/README.md
+!/LICENSE
 !/index.html
 !/object.html
 !/kirigami_helper.py
