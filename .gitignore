@@ -1,0 +1,10 @@
+# Allow-list: everything is ignored unless it is named below, so cut files, models and
+# test projects in this folder stay local unless they are added here on purpose.
+/*
+
+!/.gitignore
+!/.nojekyll
+!/README.md
+!/index.html
+!/object.html
+!/kirigami_helper.py

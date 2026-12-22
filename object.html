@@ -1,0 +1,2315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kirigami object maker</title>
+<meta name="claude:search" content="A browser tool that turns a 3MF 3D model into a fold-up net: the whole surface of the model unfolded into one connected piece that is cut from a single sheet and folded into the closed object. It simplifies the model to a chosen number of flat faces, lays the net on the sheet, adds locking tabs or glue flaps, numbers the edges that meet, and shows the net folding up in 3D. Lines go to a laser cutter or a pen plotter and export as SVG, LightBurn project or DXF.">
+<script src="/tools/nav.js" data-tool="kirigami-object"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Martian+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout: a control rail on the left, a cutting-mat stage on the right split into the flat sheet and the folded view */
+  --mat:#c9dccf;
+  --mat-line:#b2cbbb;
+  --panel:#f5f8f4;
+  --field:#ffffff;
+  --ink:#15231c;
+  --muted:#5a6e63;
+  --rule:#d2ddd5;
+  --accent:#d8341c;
+  --accent-ink:#ffffff;
+  --paper:#fffdf6;
+  --font-display:"Bricolage Grotesque","Avenir Next","Segoe UI",sans-serif;
+  --font-mono:"Martian Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --mat:#0f3a30; --mat-line:#1a5244; --panel:#0f1d18; --field:#162a23; --ink:#e6efe9; --muted:#93a99d;
+    --rule:#24392f; --accent:#ff6045; --accent-ink:#1a0703; --paper:#f6f2e4; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --mat:#0f3a30; --mat-line:#1a5244; --panel:#0f1d18; --field:#162a23; --ink:#e6efe9; --muted:#93a99d;
+  --rule:#24392f; --accent:#ff6045; --accent-ink:#1a0703; --paper:#f6f2e4; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+/* room for the Bits to Atoms tools bar, when /tools/nav.js is there */
+body{height:calc(100% - var(--b2a-nav-h,0px));margin-top:var(--b2a-nav-h,0px)}
+body{
+  background:var(--panel);color:var(--ink);
+  font-family:var(--font-display);font-size:15px;line-height:1.4;
+  display:grid;grid-template-columns:352px minmax(0,1fr);
+}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------- rail ---------- */
+.rail{overflow-y:auto;border-right:1px solid var(--rule);display:flex;flex-direction:column;gap:0}
+.brand{padding:22px 20px 16px;border-bottom:1px solid var(--rule)}
+.brand h1{margin:0;font-weight:800;font-size:34px;line-height:.95;letter-spacing:-.02em;text-wrap:balance}
+.brand h1 .wall{display:block}
+.brand h1 .crease{display:block;height:0;border-top:2px dashed #0f9a4a;margin:5px 0 4px;width:86%}
+.brand h1 .floor{display:block;transform:skewX(-24deg);transform-origin:0 0;color:var(--muted);font-weight:600}
+.brand p{margin:12px 0 0;color:var(--muted);max-width:34ch}
+.sec{padding:14px 20px 16px;border-bottom:1px solid var(--rule);display:flex;flex-direction:column;gap:10px}
+.sec h2{margin:0;font-family:var(--font-mono);font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row > label{flex:0 0 96px;color:var(--muted);font-size:13.5px}
+.row > .grow{flex:1 1 120px;min-width:0}
+.val{font-family:var(--font-mono);font-size:11.5px;font-variant-numeric:tabular-nums;min-width:52px;text-align:right}
+input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+input[type=number],select{
+  background:var(--field);border:1px solid var(--rule);border-radius:6px;padding:5px 7px;min-width:0;
+  font-family:var(--font-mono);font-size:12px;
+}
+input[type=number]{width:62px}
+select{font-family:var(--font-display);font-size:13.5px}
+.btn{
+  background:var(--field);border:1px solid var(--rule);border-radius:6px;padding:6px 10px;cursor:pointer;font-size:13.5px;
+}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+.drop{
+  border:1.5px dashed var(--muted);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:8px;align-items:flex-start;
+}
+.drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.drop .name{font-weight:600;overflow-wrap:anywhere}
+.drop .meta{font-family:var(--font-mono);font-size:11px;color:var(--muted)}
+.tag{font-family:var(--font-mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--muted);color:var(--muted);border-radius:99px;padding:1px 7px}
+#status{font-size:13px;color:var(--accent);min-height:0}
+#status:empty{display:none}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:13.5px}
+.check input{margin-top:3px;accent-color:var(--accent)}
+.route{display:grid;grid-template-columns:auto minmax(0,1fr) 96px;gap:7px 9px;align-items:center}
+.sw{display:inline-flex;gap:2px}
+.sw i{display:block;width:14px;height:4px;border-radius:2px;background:var(--c)}
+.route label{font-size:13.5px}
+.sub{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted);padding-left:2px}
+.stats{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px}
+.stats dt{color:var(--muted)}
+.stats dd{margin:0;font-family:var(--font-mono);font-size:11.5px;font-variant-numeric:tabular-nums;align-self:center}
+.note{font-size:13px;color:var(--muted);margin:0}
+.note.warn{color:var(--ink);border-left:3px solid var(--accent);padding-left:9px}
+.note code{font-family:var(--font-mono);font-size:11px;background:var(--field);border:1px solid var(--rule);border-radius:4px;padding:1px 4px;overflow-wrap:anywhere}
+.sec h3{margin:6px 0 0;font-size:13.5px;font-weight:600}
+select.wide{flex:1 1 120px;min-width:0}
+details.more{font-size:13px}
+details.more summary{cursor:pointer;color:var(--muted)}
+.lbgrid{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 10px;align-items:center;margin:9px 0 8px}
+.lbgrid .hd{font-family:var(--font-mono);font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+[hidden]{display:none!important}
+.steps{margin:0;padding-left:18px;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+.foot{padding:12px 20px 20px;font-size:12px;color:var(--muted)}
+
+/* ---------- stage ---------- */
+.stage{
+  background-color:var(--mat);
+  background-image:linear-gradient(var(--mat-line) 1px,transparent 1px),linear-gradient(90deg,var(--mat-line) 1px,transparent 1px);
+  background-size:28px 28px;background-position:14px 14px;
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;min-height:0;min-width:0;
+}
+.pane{display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0}
+.pane + .pane{border-left:1px solid var(--mat-line)}
+.cap{
+  display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;padding:10px 14px;
+  background:color-mix(in srgb,var(--panel) 86%,transparent);border-bottom:1px solid var(--mat-line);
+}
+.cap h2{margin:0;font-size:15px;font-weight:800;letter-spacing:-.01em}
+.cap .hint{font-family:var(--font-mono);font-size:10.5px;color:var(--muted)}
+.cap .spacer{flex:1 1 0}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;gap:5px;align-items:center}
+.legend svg{display:block}
+.view{position:relative;min-height:0;min-width:0;overflow:hidden}
+#flat{position:absolute;inset:0;padding:14px;display:flex;align-items:center;justify-content:center}
+#flat svg{max-width:100%;max-height:100%;width:auto;height:100%;display:block}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#gl:active{cursor:grabbing}
+#glmsg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:20px;text-align:center;color:var(--ink)}
+.foldctl{display:flex;gap:8px;align-items:center;flex:1 1 200px;min-width:160px}
+.foldctl label{font-size:12.5px;color:var(--muted)}
+
+dialog{border:1px solid var(--rule);border-radius:10px;background:var(--panel);color:var(--ink);max-width:min(640px,92vw);padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog textarea{width:100%;height:220px;font-family:var(--font-mono);font-size:11px;background:var(--field);color:var(--ink);border:1px solid var(--rule);border-radius:6px}
+dialog h3{margin:0 0 8px}
+
+@media (max-width:1180px){
+  .stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+  .pane + .pane{border-left:0;border-top:1px solid var(--mat-line)}
+}
+@media (max-width:780px){
+  html,body{height:auto}
+  body{display:flex;flex-direction:column}
+  .rail{display:contents}
+  .brand{order:0}
+  .stage{display:block;order:1}
+  .sec,.foot{order:2}
+  .pane{display:block}
+  .view{height:min(118vw,560px)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.brand .other{display:inline-block;margin-top:10px;font-size:13px;color:var(--muted)}
+.brand .other a{color:inherit}
+</style>
+</head>
+<body>
+
+<aside class="rail" id="rail">
+  <div class="brand">
+    <h1><span class="wall">Kirigami</span><span class="crease" aria-hidden="true"></span><span class="floor">object maker</span></h1>
+    <p>Unfolds a 3MF model into one piece of card that you cut, crease and fold into the whole object.</p>
+    <span class="other" id="otherTool" hidden>Looking for the 90° pop-up card? <a href="./">Pop-up maker</a></span>
+  </div>
+
+  <div class="sec">
+    <h2>Model</h2>
+    <div class="drop" id="drop">
+      <div class="row" style="gap:8px"><span class="name" id="mName">Example house</span><span class="tag" id="mTag">example</span></div>
+      <div class="meta" id="mMeta"></div>
+      <div class="btns">
+        <button class="btn primary" id="pick" type="button">Open a 3MF file</button>
+        <button class="btn" id="useExample" type="button">Show example</button>
+      </div>
+      <input type="file" id="file" accept=".3mf,model/3mf" hidden>
+      <div class="note">Or drop a .3mf anywhere on this page. The file stays in your browser.</div>
+    </div>
+    <div id="status" role="status"></div>
+    <div class="row"><label for="detail">Faces</label><div class="grow"><input type="range" id="detail" min="4" max="600" step="1" value="60" data-level="detail"></div><span class="val" id="detailV"></span></div>
+    <div class="row"><label for="merge">Merge flat</label><div class="grow"><input type="range" id="merge" min="0" max="8" step="0.5" value="1" data-level="detail"></div><span class="val" id="mergeV"></span></div>
+    <p class="note">Fewer faces fold faster and give a bolder, faceted object. Faces that lie in one plane, within the merge angle, become a single panel with no fold between them.</p>
+    <div class="btns" aria-label="Rotate model">
+      <button class="btn" type="button" data-rot="z+">Turn left</button>
+      <button class="btn" type="button" data-rot="z-">Turn right</button>
+      <button class="btn" type="button" data-rot="x+">Tip back</button>
+      <button class="btn" type="button" data-rot="x-">Tip forward</button>
+      <button class="btn" type="button" data-rot="reset">Reset</button>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h2>Sheet</h2>
+    <div class="row"><label for="preset">Size</label>
+      <select id="preset" class="grow" data-level="unfold">
+        <option value="210x297">A4 upright</option>
+        <option value="297x210">A4 sideways</option>
+        <option value="216x279">US Letter upright</option>
+        <option value="279x216">US Letter sideways</option>
+        <option value="297x420">A3 upright</option>
+        <option value="148x210">A5 upright</option>
+        <option value="custom">Custom</option>
+      </select>
+    </div>
+    <div class="row"><label for="sheetW">Width × height</label>
+      <input type="number" id="sheetW" min="40" max="2000" step="1" value="210" data-level="unfold"><span>×</span>
+      <input type="number" id="sheetH" min="40" max="2000" step="1" value="297" data-level="unfold"><span class="val" style="min-width:0">mm</span>
+    </div>
+    <div class="row"><label for="margin">Margin</label><div class="grow"><input type="range" id="margin" min="0" max="40" step="1" value="8" data-level="layout"></div><span class="val" id="marginV"></span></div>
+    <div class="row"><label for="size">Size on sheet</label><div class="grow"><input type="range" id="size" min="30" max="100" step="1" value="100" data-level="layout"></div><span class="val" id="sizeV"></span></div>
+    <div class="row"><label for="side">Face up</label>
+      <select id="side" class="wide" data-level="layout">
+        <option value="out">Outside of the object</option>
+        <option value="in">Inside (marks stay hidden)</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h2>Joints</h2>
+    <div class="row"><label for="joint">Edges close with</label>
+      <select id="joint" class="wide" data-level="layout">
+        <option value="lock">Locking tabs, no glue</option>
+        <option value="flap">Glue flaps</option>
+        <option value="none">Nothing (tape inside)</option>
+      </select>
+    </div>
+    <div class="row"><label for="tab">Tab size</label><div class="grow"><input type="range" id="tab" min="3" max="10" step="0.5" value="5" data-level="layout"></div><span class="val" id="tabV"></span></div>
+    <p class="note" id="jointNote"></p>
+  </div>
+
+  <div class="sec">
+    <h2>Laser and ink</h2>
+    <div class="btns">
+      <button class="btn" type="button" data-preset="both">Laser + ink</button>
+      <button class="btn" type="button" data-preset="laser">Laser only</button>
+      <button class="btn" type="button" data-preset="ink">Ink only</button>
+    </div>
+    <div class="route">
+      <span class="sw"><i style="--c:#000000"></i><i style="--c:#FF0000"></i></span><label for="rCut">Cut lines</label>
+      <select id="rCut" data-level="layout"><option value="laser">Laser</option><option value="ink">Ink</option></select>
+      <span class="sw"><i style="--c:#0000FF"></i><i style="--c:#00A000"></i></span><label for="rFold">Fold lines</label>
+      <select id="rFold" data-level="layout"><option value="laser">Laser</option><option value="ink">Ink</option><option value="off">Off</option></select>
+      <span class="sw"><i style="--c:#FF00FF"></i></span><label for="rLabel">Edge numbers</label>
+      <select id="rLabel" data-level="layout"><option value="ink">Ink</option><option value="laser">Laser</option><option value="off">Off</option></select>
+      <span class="sw"><i style="--c:#FF8000"></i></span><label for="rContour">Contour lines</label>
+      <select id="rContour" data-level="layout"><option value="ink">Ink</option><option value="laser">Laser</option><option value="off">Off</option></select>
+    </div>
+    <div class="sub"><label for="contourGap">Contour every</label><input type="number" id="contourGap" min="0.5" max="30" step="0.5" value="4" data-level="layout"><span>mm of height</span></div>
+    <label class="check"><input type="checkbox" id="perf" checked data-level="none"><span>Cut laser folds as dotted lines</span></label>
+    <div class="sub"><label for="perfDash">Dash</label><input type="number" id="perfDash" min="0.3" max="20" step="0.1" value="1" data-level="none"><label for="perfGap">gap</label><input type="number" id="perfGap" min="0.3" max="20" step="0.1" value="1.5" data-level="none"><span>mm</span></div>
+    <p class="note">Contour lines are drawn at even heights on the model, so they run round the folded object like the lines on a map. Edge numbers show which edges meet: each tab carries the number of the edge it joins.</p>
+  </div>
+
+  <div class="sec">
+    <h2>Export</h2>
+    <div class="row"><label for="which">Lines</label>
+      <select id="which" class="wide" data-level="none">
+        <option value="both">Laser and ink together</option>
+        <option value="laser">Laser lines only</option>
+        <option value="ink">Ink lines only</option>
+      </select>
+    </div>
+    <div class="row"><label for="fmt">Format</label>
+      <select id="fmt" class="wide" data-level="none">
+        <option value="svg">SVG, for any tool</option>
+        <option value="lbrn2">LightBurn project</option>
+        <option value="dxf">DXF, for CAD and cutters</option>
+      </select>
+    </div>
+    <div class="btns">
+      <button class="btn primary" type="button" id="saveFile">Save file</button>
+      <button class="btn" type="button" id="copySvg">Copy SVG</button>
+      <button class="btn" type="button" id="shareFile" hidden>Share</button>
+    </div>
+    <p class="note" id="saveNote"></p>
+
+    <h3>Send to an app</h3>
+    <div id="sendBox">
+      <div class="btns"><button class="btn primary" type="button" id="sendLB">Send to LightBurn</button></div>
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="lbAdd" data-level="none"><span>Add to the project already open in LightBurn</span></label>
+      <div class="row" id="sendOther" style="margin-top:8px" hidden><label for="sendApp">Other app</label>
+        <select id="sendApp" class="wide" data-level="none"></select>
+        <button class="btn" type="button" id="sendOpen">Open</button>
+      </div>
+    </div>
+    <p class="note" id="sendNote" role="status"></p>
+
+    <details class="more" id="lbSet">
+      <summary>LightBurn layer settings</summary>
+      <div class="lbgrid">
+        <span></span><span class="hd">mm/s</span><span class="hd">power %</span>
+        <span>Slots and dotted folds</span>
+        <input type="number" id="lbCutS" data-level="none" min="0.1" max="2000" step="1" value="20" aria-label="Slot cut speed in millimetres per second">
+        <input type="number" id="lbCutP" data-level="none" min="0" max="100" step="1" value="100" aria-label="Slot cut power in percent">
+        <span>Outline cut</span>
+        <input type="number" id="lbOutS" data-level="none" min="0.1" max="2000" step="1" value="12" aria-label="Outline cut speed in millimetres per second">
+        <input type="number" id="lbOutP" data-level="none" min="0" max="100" step="1" value="100" aria-label="Outline cut power in percent">
+        <span>Fold score</span>
+        <input type="number" id="lbFoldS" data-level="none" min="0.1" max="2000" step="1" value="100" aria-label="Fold score speed in millimetres per second">
+        <input type="number" id="lbFoldP" data-level="none" min="0" max="100" step="1" value="100" aria-label="Fold score power in percent">
+        <span>Pen</span>
+        <input type="number" id="lbPenS" data-level="none" min="0.1" max="2000" step="1" value="25" aria-label="Pen speed in millimetres per second">
+        <input type="number" id="lbPenP" data-level="none" min="0" max="100" step="1" value="100" aria-label="Pen power in percent">
+      </div>
+      <div class="sub"><label for="lbX">Sheet corner at X</label><input type="number" id="lbX" data-level="none" step="1" value="0"><label for="lbY">Y</label><input type="number" id="lbY" data-level="none" step="1" value="0"><span>mm</span></div>
+      <p class="note" style="margin-top:8px">These go into the LightBurn project. The outline runs last, after the slots and folds, so nothing moves before it is finished. The fold score row is for solid fold lines; dotted folds are cut through and use the slot row. The corner is the sheet's front left corner on the bed. Ink layers use the pen row, so run them with the pen fitted, not the laser.</p>
+    </details>
+    <dl class="stats" id="stats"></dl>
+    <p class="note" id="stab"></p>
+  </div>
+
+  <div class="sec" id="toolSec" hidden>
+    <h2>Other tools</h2>
+    <div class="btns" id="toolBtns"></div>
+    <p class="note" id="toolNote" role="status">Hand this net to another tool. hatchlab opens with a grey picture of the sheet, each face shaded as if lit from one side, ready to hatch with a pen before you cut. Nothing leaves your browser.</p>
+  </div>
+
+  <div class="sec">
+    <h2>Making it</h2>
+    <ol class="steps" id="steps"></ol>
+  </div>
+  <div class="foot">Works with card of 160 to 250 gsm. Locking tabs and slots have not been test-cut yet: try one joint on an offcut first.</div>
+</aside>
+
+<main class="stage">
+  <section class="pane" aria-label="Flat sheet">
+    <div class="cap">
+      <h2>Flat sheet</h2>
+      <span class="hint" id="flatHint"></span>
+      <span class="spacer"></span>
+      <div class="legend">
+        <span><svg width="22" height="6"><line x1="0" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="2"/></svg>outline</span>
+        <span><svg width="22" height="6"><line x1="0" y1="3" x2="22" y2="3" stroke="#FF0000" stroke-width="2"/></svg>slot</span>
+        <span><svg width="22" height="6"><line x1="0" y1="3" x2="22" y2="3" stroke="#0000FF" stroke-width="2" stroke-dasharray="8 3 2 3"/></svg>mountain</span>
+        <span><svg width="22" height="6"><line x1="0" y1="3" x2="22" y2="3" stroke="#00A000" stroke-width="2" stroke-dasharray="4 3"/></svg>valley</span>
+      </div>
+    </div>
+    <div class="view"><div id="flat"></div></div>
+  </section>
+  <section class="pane" aria-label="Folded preview">
+    <div class="cap">
+      <h2>Folded</h2>
+      <div class="foldctl"><label for="fold">Fold</label><input type="range" id="fold" min="0" max="100" step="1" value="100"><span class="val" id="foldV"></span></div>
+      <button class="btn" type="button" id="replay">Replay</button>
+    </div>
+    <div class="view"><canvas id="gl"></canvas><div id="glmsg">The 3D preview needs WebGL 2, which this browser does not offer. The flat pattern and exports still work.</div></div>
+  </section>
+</main>
+
+<dialog id="copyDlg">
+  <h3 id="copyTitle">Copied</h3>
+  <p class="note" id="copyMsg"></p>
+  <textarea id="copyText" readonly aria-label="File contents"></textarea>
+  <div class="btns" style="margin-top:10px;justify-content:flex-end"><button class="btn" type="button" id="copyAgain">Copy again</button><button class="btn primary" type="button" id="copyClose">Close</button></div>
+</dialog>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+
+/* =====================================================================
+   1. ZIP + 3MF reader (no libraries: the browser inflates the entries)
+   ===================================================================== */
+async function inflateRaw(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+function openZip(buf) {
+  const dv = new DataView(buf), n = buf.byteLength;
+  let eocd = -1;
+  for (let i = n - 22; i >= Math.max(0, n - 22 - 65535); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('This is not a valid 3MF file (it is not a zip package).');
+  let count = dv.getUint16(eocd + 10, true), cdOff = dv.getUint32(eocd + 16, true);
+  if (cdOff === 0xFFFFFFFF || count === 0xFFFF) {
+    const loc = eocd - 20;
+    if (loc >= 0 && dv.getUint32(loc, true) === 0x07064b50) {
+      const z = Number(dv.getBigUint64(loc + 8, true));
+      if (dv.getUint32(z, true) === 0x06064b50) {
+        count = Number(dv.getBigUint64(z + 32, true));
+        cdOff = Number(dv.getBigUint64(z + 48, true));
+      }
+    }
+  }
+  const td = new TextDecoder();
+  const entries = new Map();
+  let p = cdOff;
+  for (let e = 0; e < count && p + 46 <= n; e++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true);
+    let csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
+    const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+    let lho = dv.getUint32(p + 42, true);
+    const name = td.decode(new Uint8Array(buf, p + 46, nl));
+    let x = p + 46 + nl;
+    const xEnd = x + xl;
+    while (x + 4 <= xEnd) {
+      const id = dv.getUint16(x, true), sz = dv.getUint16(x + 2, true);
+      if (id === 1) {
+        let q = x + 4;
+        if (usize === 0xFFFFFFFF) { usize = Number(dv.getBigUint64(q, true)); q += 8; }
+        if (csize === 0xFFFFFFFF) { csize = Number(dv.getBigUint64(q, true)); q += 8; }
+        if (lho === 0xFFFFFFFF) { lho = Number(dv.getBigUint64(q, true)); }
+      }
+      x += 4 + sz;
+    }
+    entries.set(zipKey(name), { name, method, csize, lho });
+    p += 46 + nl + xl + cl;
+  }
+  async function read(name) {
+    const en = entries.get(zipKey(name));
+    if (!en) return null;
+    const nl = dv.getUint16(en.lho + 26, true), xl = dv.getUint16(en.lho + 28, true);
+    const raw = new Uint8Array(buf, en.lho + 30 + nl + xl, en.csize);
+    if (en.method === 0) return raw;
+    if (en.method === 8) return inflateRaw(raw);
+    throw new Error('This 3MF uses a compression method the browser cannot read.');
+  }
+  return { entries, read };
+}
+const zipKey = s => s.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+
+const IDENT = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+function parseT(s) {
+  if (!s) return IDENT;
+  const v = s.trim().split(/\s+/).map(Number);
+  return v.length === 12 && v.every(Number.isFinite) ? v : IDENT;
+}
+/* 3MF transforms act on row vectors: apply a, then b. */
+function composeT(a, b) {
+  const c = new Array(12);
+  for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) {
+    c[r * 3 + k] = a[r * 3] * b[k] + a[r * 3 + 1] * b[3 + k] + a[r * 3 + 2] * b[6 + k];
+  }
+  for (let k = 0; k < 3; k++) c[9 + k] = a[9] * b[k] + a[10] * b[3 + k] + a[11] * b[6 + k] + b[9 + k];
+  return c;
+}
+function attrLocal(el, name) {
+  for (const a of el.attributes) if (a.localName === name) return a.value;
+  return null;
+}
+function childrenNamed(el, name) {
+  const out = [];
+  for (const c of el.children) if (c.localName === name) out.push(c);
+  return out;
+}
+
+async function load3MF(buf) {
+  const zip = openZip(buf);
+  const td = new TextDecoder('utf-8');
+  let rootPath = null;
+  const rels = await zip.read('_rels/.rels');
+  if (rels) {
+    const doc = new DOMParser().parseFromString(td.decode(rels), 'application/xml');
+    for (const r of doc.getElementsByTagNameNS('*', 'Relationship')) {
+      if (/3dmodel$/i.test(r.getAttribute('Type') || '')) { rootPath = r.getAttribute('Target'); break; }
+    }
+  }
+  if (!rootPath || !zip.entries.has(zipKey(rootPath))) {
+    rootPath = null;
+    if (zip.entries.has('3d/3dmodel.model')) rootPath = '3D/3dmodel.model';
+    else for (const [k, v] of zip.entries) if (k.endsWith('.model')) { rootPath = v.name; break; }
+  }
+  if (!rootPath) throw new Error('No 3D model was found inside this 3MF file.');
+
+  const cache = new Map();
+  async function model(path) {
+    const key = zipKey(path);
+    if (cache.has(key)) return cache.get(key);
+    const bytes = await zip.read(path);
+    const out = { objects: new Map(), build: [] };
+    cache.set(key, out);
+    if (!bytes) return out;
+    const doc = new DOMParser().parseFromString(td.decode(bytes), 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('The model data inside this 3MF could not be read.');
+    for (const o of doc.getElementsByTagNameNS('*', 'object')) {
+      const entry = { type: o.getAttribute('type') || 'model', mesh: null, comps: [] };
+      const meshEl = childrenNamed(o, 'mesh')[0];
+      if (meshEl) {
+        const vEl = childrenNamed(meshEl, 'vertices')[0], tEl = childrenNamed(meshEl, 'triangles')[0];
+        const vs = vEl ? vEl.children : [], ts = tEl ? tEl.children : [];
+        const pos = new Float32Array(vs.length * 3), idx = new Uint32Array(ts.length * 3);
+        for (let i = 0; i < vs.length; i++) {
+          const v = vs[i];
+          pos[i * 3] = +v.getAttribute('x'); pos[i * 3 + 1] = +v.getAttribute('y'); pos[i * 3 + 2] = +v.getAttribute('z');
+        }
+        let nt = 0;
+        for (let i = 0; i < ts.length; i++) {
+          const t = ts[i];
+          const a = +t.getAttribute('v1'), b = +t.getAttribute('v2'), c = +t.getAttribute('v3');
+          if (a < vs.length && b < vs.length && c < vs.length) { idx[nt * 3] = a; idx[nt * 3 + 1] = b; idx[nt * 3 + 2] = c; nt++; }
+        }
+        entry.mesh = { pos, idx: idx.subarray(0, nt * 3) };
+      }
+      const compsEl = childrenNamed(o, 'components')[0];
+      if (compsEl) for (const c of childrenNamed(compsEl, 'component')) {
+        entry.comps.push({ objectid: c.getAttribute('objectid'), path: attrLocal(c, 'path'), transform: parseT(c.getAttribute('transform')) });
+      }
+      out.objects.set(o.getAttribute('id'), entry);
+    }
+    const b = doc.getElementsByTagNameNS('*', 'build')[0];
+    if (b) for (const it of childrenNamed(b, 'item')) {
+      if (it.getAttribute('printable') === '0') continue;
+      out.build.push({ objectid: it.getAttribute('objectid'), path: attrLocal(it, 'path'), transform: parseT(it.getAttribute('transform')) });
+    }
+    return out;
+  }
+
+  const posChunks = [], idxChunks = [];
+  let vcount = 0;
+  async function emit(path, id, T, depth) {
+    if (depth > 24) return;
+    const m = await model(path);
+    const o = m.objects.get(id);
+    if (!o || o.type === 'support') return;
+    if (o.mesh && o.mesh.idx.length) {
+      const src = o.mesh.pos, out = new Float32Array(src.length);
+      for (let i = 0; i < src.length; i += 3) {
+        const x = src[i], y = src[i + 1], z = src[i + 2];
+        out[i] = x * T[0] + y * T[3] + z * T[6] + T[9];
+        out[i + 1] = x * T[1] + y * T[4] + z * T[7] + T[10];
+        out[i + 2] = x * T[2] + y * T[5] + z * T[8] + T[11];
+      }
+      const ix = new Uint32Array(o.mesh.idx.length);
+      for (let i = 0; i < ix.length; i++) ix[i] = o.mesh.idx[i] + vcount;
+      posChunks.push(out); idxChunks.push(ix); vcount += src.length / 3;
+    }
+    for (const c of o.comps) await emit(c.path || path, c.objectid, composeT(c.transform, T), depth + 1);
+  }
+  const root = await model(rootPath);
+  for (const it of root.build) await emit(it.path || rootPath, it.objectid, it.transform, 0);
+  if (!idxChunks.length) for (const id of root.objects.keys()) await emit(rootPath, id, IDENT, 0);
+  if (!idxChunks.length) throw new Error('This 3MF holds no triangle mesh to work from.');
+
+  const pos = new Float32Array(vcount * 3);
+  let o = 0;
+  for (const c of posChunks) { pos.set(c, o); o += c.length; }
+  let ni = 0;
+  for (const c of idxChunks) ni += c.length;
+  const idx = new Uint32Array(ni);
+  o = 0;
+  for (const c of idxChunks) { idx.set(c, o); o += c.length; }
+  for (let i = 0; i < pos.length; i++) if (!Number.isFinite(pos[i])) throw new Error('This 3MF has broken vertex coordinates.');
+  return { pos, idx };
+}
+
+/* =====================================================================
+   2. Example model: a small house, one closed skin
+   ===================================================================== */
+function exampleMesh() {
+  const P = [0, 0, 0, 60, 0, 0, 60, 40, 0, 0, 40, 0, 0, 0, 35, 60, 0, 35, 60, 40, 35, 0, 40, 35, 0, 20, 60, 60, 20, 60];
+  const I = [0, 3, 2, 0, 2, 1, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 9, 1, 9, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 8, 3, 8, 7, 4, 5, 9, 4, 9, 8, 6, 7, 8, 6, 8, 9];
+  return { pos: new Float32Array(P), idx: new Uint32Array(I) };
+}
+
+/* =====================================================================
+   3. Mesh preparation: weld the vertices, then collapse edges (quadric error)
+   ===================================================================== */
+function weld(pos, idx, cells) {
+  const n = pos.length / 3, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { const v = pos[3 * i + a]; if (v < lo[a]) lo[a] = v; if (v > hi[a]) hi[a] = v; }
+  const diag = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1, q = cells / diag;
+  const ids = new Map(), remap = new Int32Array(n), sum = [], cnt = [];
+  for (let i = 0; i < n; i++) {
+    const key = (Math.round((pos[3 * i] - lo[0]) * q) * 131072 + Math.round((pos[3 * i + 1] - lo[1]) * q)) * 131072 + Math.round((pos[3 * i + 2] - lo[2]) * q);
+    let id = ids.get(key);
+    if (id === undefined) { id = cnt.length; ids.set(key, id); sum.push(0, 0, 0); cnt.push(0); }
+    sum[3 * id] += pos[3 * i]; sum[3 * id + 1] += pos[3 * i + 1]; sum[3 * id + 2] += pos[3 * i + 2]; cnt[id]++; remap[i] = id;
+  }
+  const nv = cnt.length, P = new Float64Array(nv * 3);
+  for (let i = 0; i < nv; i++) { P[3 * i] = sum[3 * i] / cnt[i]; P[3 * i + 1] = sum[3 * i + 1] / cnt[i]; P[3 * i + 2] = sum[3 * i + 2] / cnt[i]; }
+  const T = [], seen = new Set(), tiny = diag * diag * 1e-14;
+  for (let t = 0; t + 2 < idx.length; t += 3) {
+    const a = remap[idx[t]], b = remap[idx[t + 1]], c = remap[idx[t + 2]];
+    if (a === b || b === c || a === c) continue;
+    const ux = P[3 * b] - P[3 * a], uy = P[3 * b + 1] - P[3 * a + 1], uz = P[3 * b + 2] - P[3 * a + 2];
+    const vx = P[3 * c] - P[3 * a], vy = P[3 * c + 1] - P[3 * a + 1], vz = P[3 * c + 2] - P[3 * a + 2];
+    if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < tiny) continue;
+    const l = Math.min(a, b, c), h = Math.max(a, b, c), key = l + ',' + (a + b + c - l - h) + ',' + h;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    T.push(a, b, c);
+  }
+  return { pos: P, tri: Int32Array.from(T), diag };
+}
+
+/* Collapses edges, cheapest first, until `target` triangles are left. The result keeps its
+   vertex quadrics so a later call can go on from where this one stopped. */
+function decimate(m, target) {
+  const nv = m.pos.length / 3, nt = m.tri.length / 3, diag = m.diag;
+  const P = Float64Array.from(m.pos), T = Int32Array.from(m.tri);
+  const talive = new Uint8Array(nt).fill(1), ver = new Int32Array(nv), bnd = new Uint8Array(nv), mark = new Int32Array(nv);
+  const vt = new Array(nv);
+  for (let i = 0; i < nv; i++) vt[i] = [];
+  for (let t = 0; t < nt; t++) for (let c = 0; c < 3; c++) vt[T[3 * t + c]].push(t);
+  const Q = m.Q ? Float64Array.from(m.Q) : new Float64Array(nv * 10);
+  const addQ = (v, a, b, c, d, w) => {
+    const o = v * 10;
+    Q[o] += w * a * a; Q[o + 1] += w * a * b; Q[o + 2] += w * a * c; Q[o + 3] += w * a * d; Q[o + 4] += w * b * b;
+    Q[o + 5] += w * b * c; Q[o + 6] += w * b * d; Q[o + 7] += w * c * c; Q[o + 8] += w * c * d; Q[o + 9] += w * d * d;
+  };
+  const ecount = new Map(), ekey = (a, b) => a < b ? a * nv + b : b * nv + a;
+  for (let t = 0; t < nt; t++) for (let c = 0; c < 3; c++) { const k = ekey(T[3 * t + c], T[3 * t + (c + 1) % 3]); ecount.set(k, (ecount.get(k) || 0) + 1); }
+  for (let t = 0; t < nt; t++) {
+    const a = T[3 * t], b = T[3 * t + 1], c = T[3 * t + 2];
+    const ax = P[3 * a], ay = P[3 * a + 1], az = P[3 * a + 2];
+    const ux = P[3 * b] - ax, uy = P[3 * b + 1] - ay, uz = P[3 * b + 2] - az, vx = P[3 * c] - ax, vy = P[3 * c + 1] - ay, vz = P[3 * c + 2] - az;
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    if (!m.Q) { const d = -(nx * ax + ny * ay + nz * az), w = l / 2; addQ(a, nx, ny, nz, d, w); addQ(b, nx, ny, nz, d, w); addQ(c, nx, ny, nz, d, w); }
+    for (let e = 0; e < 3; e++) {
+      const i = T[3 * t + e], j = T[3 * t + (e + 1) % 3];
+      if (ecount.get(ekey(i, j)) !== 1) continue;
+      bnd[i] = bnd[j] = 1;
+      if (m.Q) continue;
+      /* an open edge: a plane through it, square to the face, keeps the rim where it is */
+      const ex = P[3 * j] - P[3 * i], ey = P[3 * j + 1] - P[3 * i + 1], ez = P[3 * j + 2] - P[3 * i + 2];
+      let bx = ey * nz - ez * ny, by = ez * nx - ex * nz, bz = ex * ny - ey * nx;
+      const bl = Math.hypot(bx, by, bz) || 1;
+      bx /= bl; by /= bl; bz /= bl;
+      const d = -(bx * P[3 * i] + by * P[3 * i + 1] + bz * P[3 * i + 2]), w = (ex * ex + ey * ey + ez * ez) * 5;
+      addQ(i, bx, by, bz, d, w); addQ(j, bx, by, bz, d, w);
+    }
+  }
+
+  const heap = [];
+  const hpush = e => { let i = heap.length; heap.push(e); while (i > 0) { const p = (i - 1) >> 1; if (heap[p].c <= e.c) break; heap[i] = heap[p]; i = p; } heap[i] = e; };
+  const hpop = () => {
+    const top = heap[0], last = heap.pop(), n = heap.length;
+    if (n) { let i = 0; for (;;) { let l = 2 * i + 1; if (l >= n) break; if (l + 1 < n && heap[l + 1].c < heap[l].c) l++; if (heap[l].c >= last.c) break; heap[i] = heap[l]; i = l; } heap[i] = last; }
+    return top;
+  };
+  const evalEdge = (u, v) => {
+    const a = u * 10, b = v * 10;
+    const q0 = Q[a] + Q[b], q1 = Q[a + 1] + Q[b + 1], q2 = Q[a + 2] + Q[b + 2], q3 = Q[a + 3] + Q[b + 3], q4 = Q[a + 4] + Q[b + 4];
+    const q5 = Q[a + 5] + Q[b + 5], q6 = Q[a + 6] + Q[b + 6], q7 = Q[a + 7] + Q[b + 7], q8 = Q[a + 8] + Q[b + 8], q9 = Q[a + 9] + Q[b + 9];
+    const ux = P[3 * u], uy = P[3 * u + 1], uz = P[3 * u + 2], vx = P[3 * v], vy = P[3 * v + 1], vz = P[3 * v + 2];
+    const err = (x, y, z) => q0 * x * x + 2 * q1 * x * y + 2 * q2 * x * z + 2 * q3 * x + q4 * y * y + 2 * q5 * y * z + 2 * q6 * y + q7 * z * z + 2 * q8 * z + q9;
+    let bx = ux, by = uy, bz = uz, be = err(ux, uy, uz);
+    const tryP = (x, y, z) => { const e = err(x, y, z); if (e < be) { be = e; bx = x; by = y; bz = z; } };
+    tryP(vx, vy, vz);
+    const mx = (ux + vx) / 2, my = (uy + vy) / 2, mz = (uz + vz) / 2;
+    tryP(mx, my, mz);
+    const len2 = (ux - vx) * (ux - vx) + (uy - vy) * (uy - vy) + (uz - vz) * (uz - vz);
+    const c00 = q4 * q7 - q5 * q5, c01 = q1 * q7 - q5 * q2, c02 = q1 * q5 - q4 * q2;
+    const det = q0 * c00 - q1 * c01 + q2 * c02, tr = q0 + q4 + q7;
+    if (Math.abs(det) > 1e-9 * tr * tr * tr) {
+      const r0 = -q3, r1 = -q6, r2 = -q8;
+      const x = (r0 * c00 - q1 * (r1 * q7 - q5 * r2) + q2 * (r1 * q5 - q4 * r2)) / det;
+      const y = (q0 * (r1 * q7 - q5 * r2) - r0 * c01 + q2 * (q1 * r2 - r1 * q2)) / det;
+      const z = (q0 * (q4 * r2 - r1 * q5) - q1 * (q1 * r2 - r1 * q2) + r0 * c02) / det;
+      if ((x - mx) * (x - mx) + (y - my) * (y - my) + (z - mz) * (z - mz) < 2.25 * len2) tryP(x, y, z);
+    }
+    hpush({ c: Math.max(be, 0) + 1e-9 * len2 * len2, u, v, su: ver[u], sv: ver[v], x: bx, y: by, z: bz });
+  };
+  const neighbours = u => { const s = new Set(); for (const t of vt[u]) for (let c = 0; c < 3; c++) { const w = T[3 * t + c]; if (w !== u) s.add(w); } return s; };
+  const A = [0, 0, 0], B = [0, 0, 0], C = [0, 0, 0];
+  const pv = (i, mv, x, y, z, o) => { if (i === mv) { o[0] = x; o[1] = y; o[2] = z; } else { o[0] = P[3 * i]; o[1] = P[3 * i + 1]; o[2] = P[3 * i + 2]; } };
+  const nrm = (a, b, c, mv, x, y, z) => {
+    pv(a, mv, x, y, z, A); pv(b, mv, x, y, z, B); pv(c, mv, x, y, z, C);
+    const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  };
+  const tinyA = diag * diag * 1e-13;
+  const flips = (list, mv, other, x, y, z) => {
+    for (const t of list) {
+      const a = T[3 * t], b = T[3 * t + 1], c = T[3 * t + 2];
+      if (a === other || b === other || c === other) continue;
+      const o = nrm(a, b, c, -1, 0, 0, 0), n = nrm(a, b, c, mv, x, y, z);
+      const lo = Math.hypot(o[0], o[1], o[2]), ln = Math.hypot(n[0], n[1], n[2]);
+      if (ln < tinyA || o[0] * n[0] + o[1] * n[1] + o[2] * n[2] < 0.2 * lo * ln) return true;
+    }
+    return false;
+  };
+
+  let alive = nt, lossless = -1, stamp = 0;
+  const lossEps = 1e-11 * diag * diag * diag * diag;
+  for (let pass = 0; pass < 4 && alive > target; pass++) {
+    heap.length = 0;
+    for (let u = 0; u < nv; u++) if (ver[u] >= 0 && vt[u].length) for (const w of neighbours(u)) if (w > u) evalEdge(u, w);
+    let did = 0;
+    while (alive > target && heap.length) {
+      const e = hpop(), u = e.u, v = e.v;
+      if (ver[u] !== e.su || ver[v] !== e.sv) continue;
+      if (lossless < 0 && e.c > lossEps) lossless = alive;
+      const tu = vt[u], tv = vt[v];
+      let ns = 0;
+      for (const t of tu) if (T[3 * t] === v || T[3 * t + 1] === v || T[3 * t + 2] === v) ns++;
+      if (ns === 0 || ns > 2) continue;
+      if (ns === 2 && bnd[u] && bnd[v]) continue;
+      if (ns === 1 && !(bnd[u] && bnd[v])) continue;
+      stamp++;
+      for (const t of tu) for (let c = 0; c < 3; c++) mark[T[3 * t + c]] = stamp;
+      let common = 0;
+      for (const t of tv) for (let c = 0; c < 3; c++) { const w = T[3 * t + c]; if (w !== u && w !== v && mark[w] === stamp) { common++; mark[w] = 0; } }
+      if (common !== ns) continue;
+      if (flips(tu, u, v, e.x, e.y, e.z) || flips(tv, v, u, e.x, e.y, e.z)) continue;
+      for (const t of tu) if (T[3 * t] === v || T[3 * t + 1] === v || T[3 * t + 2] === v) {
+        talive[t] = 0; alive--;
+        const w = T[3 * t] + T[3 * t + 1] + T[3 * t + 2] - u - v, lw = vt[w];
+        lw.splice(lw.indexOf(t), 1);
+      }
+      const merged = tu.filter(t => talive[t]);
+      for (const t of tv) if (talive[t]) { for (let c = 0; c < 3; c++) if (T[3 * t + c] === v) T[3 * t + c] = u; merged.push(t); }
+      vt[u] = merged; vt[v] = [];
+      P[3 * u] = e.x; P[3 * u + 1] = e.y; P[3 * u + 2] = e.z;
+      for (let i = 0; i < 10; i++) Q[u * 10 + i] += Q[v * 10 + i];
+      bnd[u] |= bnd[v]; ver[u]++; ver[v] = -1; did++;
+      for (const w of neighbours(u)) evalEdge(u, w);
+    }
+    if (!did) break;
+  }
+  if (lossless < 0) lossless = alive;
+
+  const newId = new Int32Array(nv).fill(-1), outT = [];
+  let k = 0;
+  for (let t = 0; t < nt; t++) if (talive[t]) for (let c = 0; c < 3; c++) { const v = T[3 * t + c]; if (newId[v] < 0) newId[v] = k++; outT.push(newId[v]); }
+  const outP = new Float64Array(k * 3), outQ = new Float64Array(k * 10);
+  for (let v = 0; v < nv; v++) {
+    const i = newId[v];
+    if (i < 0) continue;
+    outP[3 * i] = P[3 * v]; outP[3 * i + 1] = P[3 * v + 1]; outP[3 * i + 2] = P[3 * v + 2];
+    for (let j = 0; j < 10; j++) outQ[i * 10 + j] = Q[v * 10 + j];
+  }
+  return { pos: outP, tri: Int32Array.from(outT), Q: outQ, diag, lossless };
+}
+
+/* =====================================================================
+   4. Topology: consistent winding, flat panels, and the links between them
+   ===================================================================== */
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit3 = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const nxt = h => h - h % 3 + (h % 3 + 1) % 3;
+
+function buildTopo(pos, triIn, tolDeg) {
+  const nv = pos.length / 3, nt = triIn.length / 3, T = Int32Array.from(triIn);
+  const V = i => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
+  const und = new Map();
+  for (let h = 0; h < 3 * nt; h++) {
+    const a = T[h], b = T[nxt(h)], k = a < b ? a * nv + b : b * nv + a, l = und.get(k);
+    if (l) l.push(h); else und.set(k, [h]);
+  }
+  /* make neighbouring triangles wind the same way, then turn each closed body outward */
+  const adj = new Int32Array(3 * nt).fill(-1);
+  for (const l of und.values()) if (l.length === 2) { adj[l[0]] = l[1]; adj[l[1]] = l[0]; }
+  const comp = new Int32Array(nt).fill(-1), flip = new Uint8Array(nt), closed = [];
+  for (let s = 0; s < nt; s++) {
+    if (comp[s] >= 0) continue;
+    const id = closed.length, stack = [s];
+    let isClosed = true;
+    comp[s] = id;
+    while (stack.length) {
+      const t = stack.pop();
+      for (let c = 0; c < 3; c++) {
+        const h = 3 * t + c, g = adj[h];
+        if (g < 0) { isClosed = false; continue; }
+        const t2 = (g / 3) | 0;
+        if (comp[t2] >= 0) continue;
+        comp[t2] = id; flip[t2] = flip[t] ^ (T[h] === T[g] ? 1 : 0); stack.push(t2);
+      }
+    }
+    closed.push(isClosed);
+  }
+  for (let t = 0; t < nt; t++) if (flip[t]) { const x = T[3 * t + 1]; T[3 * t + 1] = T[3 * t + 2]; T[3 * t + 2] = x; }
+  const vol = new Float64Array(closed.length);
+  for (let t = 0; t < nt; t++) vol[comp[t]] += dot3(V(T[3 * t]), cross3(V(T[3 * t + 1]), V(T[3 * t + 2])));
+  for (let t = 0; t < nt; t++) if (closed[comp[t]] && vol[comp[t]] < 0) { const x = T[3 * t + 1]; T[3 * t + 1] = T[3 * t + 2]; T[3 * t + 2] = x; }
+
+  const dir = new Map(), twin = new Int32Array(3 * nt).fill(-1);
+  for (let h = 0; h < 3 * nt; h++) { const k = T[h] * nv + T[nxt(h)]; dir.set(k, dir.has(k) ? -2 : h); }
+  for (let h = 0; h < 3 * nt; h++) {
+    const a = T[h], b = T[nxt(h)];
+    if (und.get(a < b ? a * nv + b : b * nv + a).length !== 2 || dir.get(a * nv + b) !== h) continue;
+    const g = dir.get(b * nv + a);
+    if (g !== undefined && g >= 0) twin[h] = g;
+  }
+
+  const N = new Float64Array(3 * nt), AR = new Float64Array(nt);
+  for (let t = 0; t < nt; t++) {
+    const a = V(T[3 * t]), b = V(T[3 * t + 1]), c = V(T[3 * t + 2]);
+    const n = cross3([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]), l = Math.hypot(n[0], n[1], n[2]) || 1e-300;
+    N[3 * t] = n[0] / l; N[3 * t + 1] = n[1] / l; N[3 * t + 2] = n[2] / l; AR[t] = l / 2;
+  }
+  const tn = t => [N[3 * t], N[3 * t + 1], N[3 * t + 2]];
+
+  /* panels: neighbouring triangles that share a plane */
+  const cosT = Math.cos(Math.max(0.05, tolDeg) * Math.PI / 180);
+  const order = Array.from({ length: nt }, (_, i) => i).sort((a, b) => AR[b] - AR[a]);
+  const panelOf = new Int32Array(nt).fill(-1), panels = [];
+  for (const s of order) {
+    if (panelOf[s] >= 0) continue;
+    const id = panels.length, tris = [s], sn = tn(s);
+    panelOf[s] = id;
+    for (let i = 0; i < tris.length; i++) {
+      const t = tris[i];
+      for (let c = 0; c < 3; c++) {
+        const g = twin[3 * t + c];
+        if (g < 0) continue;
+        const t2 = (g / 3) | 0;
+        if (panelOf[t2] >= 0) continue;
+        if (dot3(tn(t2), sn) >= cosT && dot3(tn(t2), tn(t)) >= cosT) { panelOf[t2] = id; tris.push(t2); }
+      }
+    }
+    let n = [0, 0, 0], area = 0;
+    for (const t of tris) { n[0] += N[3 * t] * AR[t]; n[1] += N[3 * t + 1] * AR[t]; n[2] += N[3 * t + 2] * AR[t]; area += AR[t]; }
+    n = unit3(n);
+    const ref = Math.abs(n[0]) < 0.6 ? [1, 0, 0] : Math.abs(n[1]) < 0.6 ? [0, 1, 0] : [0, 0, 1];
+    const u = unit3(cross3(ref, n)), v = cross3(n, u);
+    panels.push({ tris, n, o: V(T[3 * s]), u, v, area, links: [] });
+  }
+  const proj = (p, X) => { const P = panels[p], d = [X[0] - P.o[0], X[1] - P.o[1], X[2] - P.o[2]]; return [dot3(d, P.u), dot3(d, P.v)]; };
+  const loc = new Float64Array(6 * nt);
+  for (let t = 0; t < nt; t++) for (let c = 0; c < 3; c++) { const q = proj(panelOf[t], V(T[3 * t + c])); loc[6 * t + 2 * c] = q[0]; loc[6 * t + 2 * c + 1] = q[1]; }
+
+  /* links: each straight run of edges between two panels, a place where they can hinge */
+  const np = panels.length, heLink = new Int32Array(3 * nt).fill(-1), heSide = new Int8Array(3 * nt), links = [], groups = new Map();
+  for (let h = 0; h < 3 * nt; h++) {
+    const g = twin[h];
+    if (g < 0) continue;
+    const p = panelOf[(h / 3) | 0], q = panelOf[(g / 3) | 0];
+    if (p >= q) continue;
+    const k = p * np + q, l = groups.get(k);
+    if (l) l.push(h); else groups.set(k, [h]);
+  }
+  const edir = h => { const a = V(T[h]), b = V(T[nxt(h)]); return unit3([b[0] - a[0], b[1] - a[1], b[2] - a[2]]); };
+  let sumLen = 0;
+  for (const [k, hs] of groups) {
+    const p = Math.floor(k / np), q = k % np, byStart = new Map(), next = new Map(), hasPrev = new Set();
+    for (const h of hs) byStart.set(T[h], h);
+    for (const h of hs) {
+      const g = byStart.get(T[nxt(h)]);
+      if (g === undefined || g === h || hasPrev.has(g)) continue;
+      const c = cross3(edir(h), edir(g));
+      if (Math.hypot(c[0], c[1], c[2]) < 0.02 && dot3(edir(h), edir(g)) > 0) { next.set(h, g); hasPrev.add(g); }
+    }
+    const used = new Set();
+    const chainFrom = h0 => {
+      const chain = [];
+      for (let h = h0; h !== undefined && !used.has(h); h = next.get(h)) { used.add(h); chain.push(h); }
+      if (!chain.length) return;
+      const a3 = V(T[chain[0]]), b3 = V(T[nxt(chain[chain.length - 1])]);
+      const d = unit3([b3[0] - a3[0], b3[1] - a3[1], b3[2] - a3[2]]), len = Math.hypot(b3[0] - a3[0], b3[1] - a3[1], b3[2] - a3[2]);
+      const n1 = panels[p].n, n2 = panels[q].n, id = links.length;
+      const back = chain.map(h => twin[h]).reverse();
+      links.push({ id, p: [p, q], hes: [chain, back], a3, b3, d, len, theta: Math.atan2(dot3(cross3(n1, n2), d), dot3(n1, n2)), la: [proj(p, a3), proj(q, a3)], lb: [proj(p, b3), proj(q, b3)] });
+      for (const h of chain) { heLink[h] = id; heSide[h] = 0; }
+      for (const h of back) { heLink[h] = id; heSide[h] = 1; }
+      panels[p].links.push(id); panels[q].links.push(id);
+      sumLen += len;
+    };
+    for (const h of hs) if (!hasPrev.has(h)) chainFrom(h);
+    for (const h of hs) if (!used.has(h)) chainFrom(h);
+  }
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < nv; i++) for (let a = 0; a < 3; a++) { const v = pos[3 * i + a]; if (v < lo[a]) lo[a] = v; if (v > hi[a]) hi[a] = v; }
+  const diag = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
+  let open = 0;
+  for (let h = 0; h < 3 * nt; h++) if (twin[h] < 0) open++;
+  return {
+    pos, tri: T, twin, panelOf, panels, loc, links, heLink, heSide, lo, hi, diag, open, bodies: closed.length,
+    byArea: panels.map((_, i) => i).sort((a, b) => panels[b].area - panels[a].area),
+    eps: links.length ? Math.max(diag * 1e-7, 0.004 * sumLen / links.length) : diag * 1e-6,
+  };
+}
+
+/* =====================================================================
+   5. Unfolding: pick which links stay as hinges so the net lies flat without overlap
+   ===================================================================== */
+/* 2D moves are [cos, sin, tx, ty] */
+const mulM = (A, B) => [A[0] * B[0] - A[1] * B[1], A[1] * B[0] + A[0] * B[1], A[0] * B[2] - A[1] * B[3] + A[2], A[1] * B[2] + A[0] * B[3] + A[3]];
+const invM = M => [M[0], -M[1], -(M[0] * M[2] + M[1] * M[3]), M[1] * M[2] - M[0] * M[3]];
+const apM = (M, p) => [M[0] * p[0] - M[1] * p[1] + M[2], M[1] * p[0] + M[0] * p[1] + M[3]];
+
+/* where panel p lands when it hinges on link L from parent q, already placed by Mq */
+function childM(L, q, Mq) {
+  const sq = L.p[0] === q ? 0 : 1, sp = 1 - sq;
+  const A = apM(Mq, L.la[sq]), B = apM(Mq, L.lb[sq]), a = L.la[sp], b = L.lb[sp];
+  const ang = Math.atan2(B[1] - A[1], B[0] - A[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]), c = Math.cos(ang), s = Math.sin(ang);
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+  return [c, s, (A[0] + B[0]) / 2 - (c * mx - s * my), (A[1] + B[1]) / 2 - (s * mx + c * my)];
+}
+
+function unfold(topo, inTree) {
+  const { panels, links } = topo, np = panels.length;
+  const M = new Array(np), piece = new Int32Array(np).fill(-1), parentLink = new Int32Array(np).fill(-1), parentPanel = new Int32Array(np).fill(-1), order = [], roots = [];
+  for (const r of topo.byArea) {
+    if (piece[r] >= 0) continue;
+    const pc = roots.length, q = [r];
+    roots.push(r); M[r] = [1, 0, 0, 0]; piece[r] = pc;
+    for (let i = 0; i < q.length; i++) {
+      const p = q[i];
+      order.push(p);
+      for (const l of panels[p].links) {
+        if (!inTree[l]) continue;
+        const L = links[l], c = L.p[0] === p ? L.p[1] : L.p[0];
+        if (piece[c] >= 0) continue;
+        piece[c] = pc; parentLink[c] = l; parentPanel[c] = p; M[c] = childM(L, p, M[p]); q.push(c);
+      }
+    }
+  }
+  return { M, piece, parentLink, parentPanel, order, roots, npieces: roots.length };
+}
+
+function netCoords(topo, M, scale) {
+  const { loc, panelOf } = topo, nt = panelOf.length, X = new Float64Array(6 * nt);
+  for (let t = 0; t < nt; t++) {
+    const m = M[panelOf[t]];
+    for (let c = 0; c < 3; c++) {
+      const x = loc[6 * t + 2 * c], y = loc[6 * t + 2 * c + 1];
+      X[6 * t + 2 * c] = (m[0] * x - m[1] * y + m[2]) * scale; X[6 * t + 2 * c + 1] = (m[1] * x + m[0] * y + m[3]) * scale;
+    }
+  }
+  return X;
+}
+function boxes(topo, X) {
+  const nt = topo.panelOf.length, np = topo.panels.length, tb = new Float64Array(4 * nt), pb = new Float64Array(4 * np);
+  for (let p = 0; p < np; p++) { pb[4 * p] = pb[4 * p + 1] = Infinity; pb[4 * p + 2] = pb[4 * p + 3] = -Infinity; }
+  for (let t = 0; t < nt; t++) {
+    const x0 = Math.min(X[6 * t], X[6 * t + 2], X[6 * t + 4]), x1 = Math.max(X[6 * t], X[6 * t + 2], X[6 * t + 4]);
+    const y0 = Math.min(X[6 * t + 1], X[6 * t + 3], X[6 * t + 5]), y1 = Math.max(X[6 * t + 1], X[6 * t + 3], X[6 * t + 5]), p = topo.panelOf[t];
+    tb[4 * t] = x0; tb[4 * t + 1] = y0; tb[4 * t + 2] = x1; tb[4 * t + 3] = y1;
+    if (x0 < pb[4 * p]) pb[4 * p] = x0; if (y0 < pb[4 * p + 1]) pb[4 * p + 1] = y0; if (x1 > pb[4 * p + 2]) pb[4 * p + 2] = x1; if (y1 > pb[4 * p + 3]) pb[4 * p + 3] = y1;
+  }
+  return { tb, pb };
+}
+/* do two triangles share more than a touching edge or corner? (separating axis, with a tolerance) */
+function triOv(A, i, B, j, eps) {
+  for (let pass = 0; pass < 2; pass++) {
+    const P = pass ? B : A, a = 6 * (pass ? j : i), Q = pass ? A : B, b = 6 * (pass ? i : j);
+    for (let e = 0; e < 3; e++) {
+      const x0 = P[a + 2 * e], y0 = P[a + 2 * e + 1], x1 = P[a + 2 * ((e + 1) % 3)], y1 = P[a + 2 * ((e + 1) % 3) + 1];
+      let nx = y1 - y0, ny = x0 - x1;
+      const l = Math.hypot(nx, ny);
+      if (l < 1e-300) continue;
+      nx /= l; ny /= l;
+      const da = (P[a + 2 * ((e + 2) % 3)] - x0) * nx + (P[a + 2 * ((e + 2) % 3) + 1] - y0) * ny;
+      let apart = true;
+      for (let k = 0; k < 3; k++) {
+        const d = (Q[b + 2 * k] - x0) * nx + (Q[b + 2 * k + 1] - y0) * ny;
+        if (da > 0 ? d > eps : d < -eps) { apart = false; break; }
+      }
+      if (apart) return false;
+    }
+  }
+  return true;
+}
+const boxApart = (a, i, b, j, eps) => a[4 * i] > b[4 * j + 2] - eps || b[4 * j] > a[4 * i + 2] - eps || a[4 * i + 1] > b[4 * j + 3] - eps || b[4 * j + 1] > a[4 * i + 3] - eps;
+function panelsOverlap(topo, X, bx, p, q, eps) {
+  if (boxApart(bx.pb, p, bx.pb, q, eps)) return false;
+  for (const i of topo.panels[p].tris) for (const j of topo.panels[q].tris) if (!boxApart(bx.tb, i, bx.tb, j, eps) && triOv(X, i, X, j, eps)) return true;
+  return false;
+}
+function allOverlaps(topo, X, piece, eps) {
+  const np = topo.panels.length, bx = boxes(topo, X), out = [];
+  for (let p = 0; p < np; p++) for (let q = p + 1; q < np; q++) if (piece[p] === piece[q] && panelsOverlap(topo, X, bx, p, q, eps)) out.push([p, q]);
+  return out;
+}
+
+function kruskal(topo, w) {
+  const { links, panels } = topo, uf = Int32Array.from(panels, (_, i) => i), inTree = new Uint8Array(links.length);
+  const find = a => { while (uf[a] !== a) { uf[a] = uf[uf[a]]; a = uf[a]; } return a; };
+  const idx = Array.from(links, (_, i) => i).sort((a, b) => w[b] - w[a]);
+  for (const l of idx) { const a = find(links[l].p[0]), b = find(links[l].p[1]); if (a !== b) { uf[a] = b; inTree[l] = 1; } }
+  return inTree;
+}
+
+/* convex hull (counter-clockwise) and the fits it allows */
+function hull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), h = [];
+  for (const q of p) { while (h.length >= 2 && cr(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop(); h.push(q); }
+  const lower = h.length + 1;
+  for (let i = p.length - 2; i >= 0; i--) { const q = p[i]; while (h.length >= lower && cr(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop(); h.push(q); }
+  h.pop();
+  return h;
+}
+function spanAt(h, ang) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const q of h) { const x = c * q[0] - s * q[1], y = s * q[0] + c * q[1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return { x0, y0, w: x1 - x0, h: y1 - y0 };
+}
+const hullAngles = h => { const out = [0]; for (let i = 0; i < h.length; i++) { const a = h[i], b = h[(i + 1) % h.length]; out.push(-Math.atan2(b[1] - a[1], b[0] - a[0])); } return out; };
+
+/* Places every piece inside aw × ah. Returns the multiplier by which the pieces could still grow,
+   and each piece's move [cos, sin, tx, ty] at its present size. */
+function fitPieces(ptsPerPiece, aw, ah, gap) {
+  const hs = ptsPerPiece.map(hull);
+  if (hs.length === 1) {
+    let best = null;
+    for (const a0 of hullAngles(hs[0])) for (const a of [a0, a0 + Math.PI / 2]) {
+      const sp = spanAt(hs[0], a), mu = Math.min(aw / Math.max(sp.w, 1e-9), ah / Math.max(sp.h, 1e-9));
+      if (!best || mu > best.mu) best = { mu, a, sp };
+    }
+    const { a, sp } = best;
+    return { mu: best.mu, place: [[Math.cos(a), Math.sin(a), (aw - sp.w) / 2 - sp.x0, (ah - sp.h) / 2 - sp.y0]] };
+  }
+  const rects = hs.map(h => {
+    let best = null;
+    for (const a of hullAngles(h)) { const sp = spanAt(h, a); if (!best || sp.w * sp.h < best.sp.w * best.sp.h) best = { a, sp }; }
+    return best;
+  });
+  const shelf = (mu, lying) => {
+    const rs = rects.map((r, i) => { const turn = lying ? r.sp.h > r.sp.w : r.sp.w > r.sp.h; return { i, turn, w: (turn ? r.sp.h : r.sp.w) * mu, h: (turn ? r.sp.w : r.sp.h) * mu }; }).sort((a, b) => b.h - a.h);
+    let x = 0, y = 0, row = 0, wide = 0;
+    for (const r of rs) {
+      if (r.w > aw + 1e-9) return null;
+      if (x > 0 && x + r.w > aw + 1e-9) { x = 0; y += row + gap; row = 0; }
+      r.x = x; r.y = y; x += r.w + gap; row = Math.max(row, r.h); wide = Math.max(wide, r.x + r.w);
+    }
+    return y + row > ah + 1e-9 ? null : { rs, wide, tall: y + row };
+  };
+  let bestMu = 0, bestLying = true;
+  for (const lying of [true, false]) {
+    let lo = 0, hi = 1;
+    while (shelf(hi, lying) && hi < 1e6) hi *= 2;
+    for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (shelf(mid, lying)) lo = mid; else hi = mid; }
+    if (lo > bestMu) { bestMu = lo; bestLying = lying; }
+  }
+  const sh = shelf(Math.min(1, bestMu), bestLying) || shelf(bestMu * 0.999, bestLying), place = new Array(hs.length);
+  const sc = bestMu >= 1 ? 1 : 1;
+  if (sh) for (const r of sh.rs) {
+    const a = rects[r.i].a + (r.turn ? Math.PI / 2 : 0), sp = spanAt(hs[r.i], a);
+    place[r.i] = [Math.cos(a), Math.sin(a), (aw - sh.wide) / 2 + r.x * sc - sp.x0, (ah - sh.tall) / 2 + r.y * sc - sp.y0];
+  }
+  for (let i = 0; i < place.length; i++) if (!place[i]) place[i] = [1, 0, 0, 0];
+  return { mu: bestMu, place };
+}
+function piecePoints(topo, X, piece, npieces) {
+  const pts = Array.from({ length: npieces }, () => []);
+  for (let t = 0; t < topo.panelOf.length; t++) for (let c = 0; c < 3; c++) pts[piece[topo.panelOf[t]]].push([X[6 * t + 2 * c], X[6 * t + 2 * c + 1]]);
+  return pts;
+}
+
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+/* for each overlapping pair, the hinges on the way from one panel to the other */
+function overlapPaths(U, ov) {
+  const depth = new Int32Array(U.M.length);
+  for (const p of U.order) depth[p] = U.parentLink[p] < 0 ? 0 : depth[U.parentPanel[p]] + 1;
+  return ov.map(([p, q]) => { const out = []; while (p !== q) { if (depth[p] >= depth[q]) { out.push(U.parentLink[p]); p = U.parentPanel[p]; } else { out.push(U.parentLink[q]); q = U.parentPanel[q]; } } return out; });
+}
+
+/* cut the hinges that cause overlaps, then join the loose pieces again wherever they fit */
+function repair(topo, cand, eps) {
+  const { links, panels } = topo, np = panels.length, inTree = Uint8Array.from(cand.inTree);
+  let paths = overlapPaths(cand.U, cand.ov);
+  while (paths.length) {
+    const count = new Map();
+    for (const pa of paths) for (const l of pa) count.set(l, (count.get(l) || 0) + 1);
+    let pick = -1;
+    for (const [l, c] of count) if (pick < 0 || c > count.get(pick) || (c === count.get(pick) && links[l].len < links[pick].len)) pick = l;
+    inTree[pick] = 0;
+    paths = paths.filter(pa => !pa.includes(pick));
+  }
+  const U = unfold(topo, inTree), M = U.M, piece = U.piece;
+  for (let round = 0; round < np; round++) {
+    const X = netCoords(topo, M, 1), size = new Map();
+    for (let p = 0; p < np; p++) size.set(piece[p], (size.get(piece[p]) || 0) + 1);
+    const cl = [];
+    for (let l = 0; l < links.length; l++) if (!inTree[l] && piece[links[l].p[0]] !== piece[links[l].p[1]]) cl.push(l);
+    cl.sort((a, b) => links[b].len - links[a].len);
+    let joined = false;
+    for (const l of cl) {
+      const L = links[l];
+      let pf = L.p[0], pm = L.p[1];
+      if (size.get(piece[pm]) > size.get(piece[pf])) { pf = L.p[1]; pm = L.p[0]; }
+      const D = mulM(childM(L, pf, M[pf]), invM(M[pm])), mv = piece[pm], fx = piece[pf], X2 = Float64Array.from(X);
+      for (let t = 0; t < topo.panelOf.length; t++) if (piece[topo.panelOf[t]] === mv) for (let c = 0; c < 3; c++) {
+        const x = X[6 * t + 2 * c], y = X[6 * t + 2 * c + 1];
+        X2[6 * t + 2 * c] = D[0] * x - D[1] * y + D[2]; X2[6 * t + 2 * c + 1] = D[1] * x + D[0] * y + D[3];
+      }
+      const bx = boxes(topo, X2);
+      let clash = false;
+      for (let p = 0; p < np && !clash; p++) if (piece[p] === fx) for (let q = 0; q < np; q++) if (piece[q] === mv && panelsOverlap(topo, X2, bx, p, q, eps)) { clash = true; break; }
+      if (clash) continue;
+      for (let p = 0; p < np; p++) if (piece[p] === mv) { M[p] = mulM(D, M[p]); piece[p] = fx; }
+      inTree[l] = 1; joined = true;
+      break;
+    }
+    if (!joined) break;
+  }
+  return inTree;
+}
+
+function searchUnfold(topo, aw, ah, opt) {
+  const { links } = topo, nl = links.length, rnd = mulberry(20261222), t0 = performance.now();
+  let maxLen = 1e-300;
+  for (const L of links) if (L.len > maxLen) maxLen = L.len;
+  const score = c => fitPieces(piecePoints(topo, c.X, c.U.piece, c.U.npieces), aw, ah, 0).mu;
+  const cands = [], good = [];
+  let best = null, tried = 0;
+  const grow = w => { tried++; const inTree = kruskal(topo, w), U = unfold(topo, inTree), X = netCoords(topo, U.M, 1); return { inTree, U, X, ov: allOverlaps(topo, X, U.piece, topo.eps) }; };
+  for (let i = 0; i < 90; i++) {
+    /* different ideas of which hinges to keep: long ones, flat ones, or the ones that give strips
+       running up, round or along the model, which leave open corners with room for tabs */
+    const w = new Float64Array(nl), mode = i % 8, noise = i < 8 ? 0 : 0.15 + 0.7 * rnd();
+    for (let l = 0; l < nl; l++) {
+      const L = links[l], a = L.len / maxLen, f = 1 - Math.abs(L.theta) / Math.PI;
+      w[l] = (mode === 0 ? a : mode === 1 ? f : mode === 2 ? a * f : mode === 3 ? (a + f) / 2 : mode === 4 ? 1 - Math.abs(L.d[2]) : mode === 5 ? Math.abs(L.d[2]) : mode === 6 ? 1 - Math.abs(L.d[0]) : 1 - Math.abs(L.d[1])) + noise * rnd();
+    }
+    let c = grow(w);
+    /* overlapping: the hinge that most of the overlaps depend on becomes less attractive, and the tree grows again */
+    for (let fix = 0; c.ov.length && fix < 30 && performance.now() - t0 < 900; fix++) {
+      const count = new Map();
+      for (const pa of overlapPaths(c.U, c.ov)) for (const l of pa) count.set(l, (count.get(l) || 0) + 1);
+      let pick = -1, top = -1;
+      for (const [l, n] of count) { const v = n + rnd(); if (v > top) { top = v; pick = l; } }
+      w[pick] -= 1 + rnd();
+      const c2 = grow(w);
+      if (c2.ov.length <= c.ov.length + 2) c = c2;
+    }
+    cands.push(c);
+    if (!c.ov.length) { c.fit = score(c); c.mode = mode; good.push(c); }
+    const el = performance.now() - t0;
+    if (nl < 2 || (good.length && el > 260) || (!good.length && el > 900)) break;
+  }
+  if (good.length) {
+    /* of the nets that fill the sheet best, take the one whose open edges have the most room for tabs */
+    good.sort((a, b) => b.fit - a.fit);
+    let top = -1;
+    const noJoin = new Uint8Array(nl);
+    /* the best few overall, and the best of each idea, so sprawling strip nets get a look too */
+    const short = good.slice(0, 4), seenMode = new Set();
+    for (const c of good) if (!seenMode.has(c.mode)) { seenMode.add(c.mode); if (!short.includes(c)) short.push(c); }
+    for (const c of short) {
+      const J = buildJoints(topo, { ...c.U, inTree: c.inTree, joined: noJoin }, c.fit, opt);
+      const room = 1 - J.count.none / Math.max(1, J.cuts), v = c.fit * room * room;
+      if (v > top) { top = v; best = c; }
+    }
+  }
+  let split = false;
+  if (!best) {
+    cands.sort((a, b) => a.ov.length - b.ov.length);
+    for (const c of cands.slice(0, 6)) {
+      const inTree = repair(topo, c, topo.eps), U = unfold(topo, inTree), X = netCoords(topo, U.M, 1), r = { inTree, U, X, ov: [] };
+      r.fit = score(r);
+      if (!best || U.npieces < best.U.npieces || (U.npieces === best.U.npieces && r.fit > best.fit)) best = r;
+    }
+    split = best.U.npieces > topo.bodies;
+  }
+  const U = best.U, joined = new Uint8Array(nl);
+  for (let l = 0; l < nl; l++) {
+    const L = links[l];
+    if (best.inTree[l] || U.piece[L.p[0]] !== U.piece[L.p[1]]) continue;
+    const a0 = apM(U.M[L.p[0]], L.la[0]), a1 = apM(U.M[L.p[1]], L.la[1]), b0 = apM(U.M[L.p[0]], L.lb[0]), b1 = apM(U.M[L.p[1]], L.lb[1]);
+    const tol = Math.max(0.01 * L.len, 4 * topo.eps);
+    if (Math.hypot(a0[0] - a1[0], a0[1] - a1[1]) < tol && Math.hypot(b0[0] - b1[0], b0[1] - b1[1]) < tol) joined[l] = 1;
+  }
+  return { ...U, inTree: best.inTree, joined, tried, split };
+}
+
+/* =====================================================================
+   6. Joints: tabs and flaps on the edges that have to close, then the cut outline
+   ===================================================================== */
+const EPS_MM = 0.005;
+function segDist(a, b) {
+  /* shortest distance between two segments [x0,y0,x1,y1] */
+  const pd = (px, py, s) => { const dx = s[2] - s[0], dy = s[3] - s[1], l2 = dx * dx + dy * dy; let t = l2 ? ((px - s[0]) * dx + (py - s[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - s[0] - t * dx, py - s[1] - t * dy); };
+  const o = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const d1 = o(a[0], a[1], a[2], a[3], b[0], b[1]), d2 = o(a[0], a[1], a[2], a[3], b[2], b[3]), d3 = o(b[0], b[1], b[2], b[3], a[0], a[1]), d4 = o(b[0], b[1], b[2], b[3], a[2], a[3]);
+  if (d1 * d2 < 0 && d3 * d4 < 0) return 0;
+  return Math.min(pd(a[0], a[1], b), pd(a[2], a[3], b), pd(b[0], b[1], a), pd(b[2], b[3], a));
+}
+
+function buildJoints(topo, U, k, opt) {
+  const { twin, panelOf, links, heLink, heSide, panels } = topo, nh = twin.length, nl = links.length, np = panels.length;
+  const X = netCoords(topo, U.M, k), bx = boxes(topo, X);
+  const cutLink = new Uint8Array(nl);
+  for (let l = 0; l < nl; l++) cutLink[l] = U.inTree[l] || U.joined[l] ? 0 : 1;
+  const isCut = h => twin[h] < 0 || (heLink[h] >= 0 && cutLink[heLink[h]] === 1);
+  const P = h => [X[2 * h], X[2 * h + 1]];
+  const nb = new Int32Array(nh).fill(-1), pb = new Int32Array(nh).fill(-1);
+  for (let h = 0; h < nh; h++) {
+    if (!isCut(h)) continue;
+    let g = nxt(h), guard = 0;
+    while (!isCut(g) && guard++ < 100000) g = nxt(twin[g]);
+    nb[h] = g; pb[g] = h;
+  }
+  const hdir = h => { const a = P(h), b = P(nxt(h)); return Math.atan2(b[1] - a[1], b[0] - a[0]); };
+  const turn = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+  const frame = (L, s) => {
+    const hs = L.hes[s], a = P(hs[0]), b = P(nxt(hs[hs.length - 1])), len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9;
+    const dx = (b[0] - a[0]) / len, dy = (b[1] - a[1]) / len;
+    return { hs, a, b, len, dx, dy, at: (s, h) => [a[0] + dx * s + dy * h, a[1] + dy * s - dx * h] };
+  };
+  const tri6 = (...p) => p.flat();
+  const inPanel = (p, x, y) => {
+    for (const t of panels[p].tris) {
+      const x0 = X[6 * t], y0 = X[6 * t + 1], x1 = X[6 * t + 2], y1 = X[6 * t + 3], x2 = X[6 * t + 4], y2 = X[6 * t + 5];
+      const d0 = (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0), d1 = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1), d2 = (x0 - x2) * (y - y2) - (y0 - y2) * (x - x2);
+      if ((d0 >= -1e-9 && d1 >= -1e-9 && d2 >= -1e-9) || (d0 <= 1e-9 && d1 <= 1e-9 && d2 <= 1e-9)) return true;
+    }
+    return false;
+  };
+  const accepted = Array.from({ length: U.npieces }, () => []), slitsIn = Array.from({ length: np }, () => []);
+  const fits = (T6, pc) => {
+    const n = T6.length / 6;
+    for (let i = 0; i < n; i++) {
+      const b = [Math.min(T6[6 * i], T6[6 * i + 2], T6[6 * i + 4]), Math.min(T6[6 * i + 1], T6[6 * i + 3], T6[6 * i + 5]), Math.max(T6[6 * i], T6[6 * i + 2], T6[6 * i + 4]), Math.max(T6[6 * i + 1], T6[6 * i + 3], T6[6 * i + 5])];
+      for (let p = 0; p < np; p++) {
+        if (U.piece[p] !== pc || boxApart(b, 0, bx.pb, p, EPS_MM)) continue;
+        for (const t of panels[p].tris) if (!boxApart(b, 0, bx.tb, t, EPS_MM) && triOv(T6, i, X, t, EPS_MM)) return false;
+      }
+      for (const tb of accepted[pc]) for (let j = 0; j < tb.T6.length / 6; j++) if (triOv(T6, i, tb.T6, j, EPS_MM)) return false;
+    }
+    return true;
+  };
+
+  const D = opt.tab, AMAX = 50 * Math.PI / 180;
+  const flap = (L, s, depth, amax, share) => {
+    const f = frame(L, s), hs = f.hs, d = Math.atan2(f.dy, f.dx);
+    const ext0 = Math.PI + turn(hdir(pb[hs[0]]), d), ext1 = Math.PI + turn(d, hdir(nb[hs[hs.length - 1]]));
+    /* each end first keeps to its own half of the corner, so two flaps can meet there; a flap that
+       finds no room that way may take the whole corner, and the neighbouring edge then looks elsewhere */
+    const a0 = Math.min(amax, share ? ext0 - 0.06 : ext0 / 2 - 0.03), a1 = Math.min(amax, share ? ext1 - 0.06 : ext1 / 2 - 0.03);
+    if (a0 < 0.1 || a1 < 0.1) return null;
+    const c0 = 1 / Math.tan(a0), c1 = 1 / Math.tan(a1);
+    let h = depth, poly, T6, lp;
+    if (h * (c0 + c1) > f.len * 0.98) {
+      h = f.len * 0.98 / (c0 + c1);
+      const q = f.at(h * c0, h);
+      poly = [q]; T6 = Float64Array.from(tri6(f.a, q, f.b)); lp = f.at((f.len + h * c0) / 3, h / 3);
+    } else {
+      const q0 = f.at(h * c0, h), q1 = f.at(f.len - h * c1, h);
+      poly = [q0, q1]; T6 = Float64Array.from([...tri6(f.a, q0, q1), ...tri6(f.a, q1, f.b)]); lp = f.at((h * c0 + f.len - h * c1) / 2, h * 0.5);
+    }
+    if (h < 1.8) return null;
+    const lh = Math.min(3, h * (poly.length === 1 ? 0.4 : 0.56)), ang = d;
+    return { type: 'flap', poly, T6, folds: [[f.a[0], f.a[1], f.b[0], f.b[1]]], slits: [], marks: [{ on: 'tab', p: lp, ang, h: lh, mw: f.len * 0.4 }, { on: 'other', s: f.len / 2, inset: 1.2 + lh / 2, h: lh, mw: f.len * 0.55 }], depth: h };
+  };
+  const lock = (L, s) => {
+    const f = frame(L, s), n = f.len >= 60 ? 2 : 1, seg = f.len / n;
+    const barb = Math.max(1.2, Math.min(2, 0.3 * D)), ins = Math.max(2.5, Math.min(4, 0.6 * D)), ln = ins + 0.3, lh = D;
+    let w = Math.max(4, Math.min(12, seg * 0.45));
+    if (w + 2 * barb > seg - 1) w = seg - 1 - 2 * barb;
+    if (w < 3.5) return null;
+    const wt = Math.max(w - 2.5, w * 0.5), wh = w + 2 * barb, o = frame(L, 1 - s);
+    const poly = [], T = [], folds = [], slits = [], marks = [], hh = Math.min(2.6, lh * 0.55, (wt + w) / 2 * 0.62);
+    for (let i = 0; i < n; i++) {
+      const c = seg * (i + 0.5);
+      poly.push(f.at(c - w / 2, 0), f.at(c - w / 2, ln), f.at(c - wh / 2, ln), f.at(c - wt / 2, ln + lh), f.at(c + wt / 2, ln + lh), f.at(c + wh / 2, ln), f.at(c + w / 2, ln), f.at(c + w / 2, 0));
+      T.push(...tri6(f.at(c - w / 2, 0), f.at(c + w / 2, 0), f.at(c + w / 2, ln)), ...tri6(f.at(c - w / 2, 0), f.at(c + w / 2, ln), f.at(c - w / 2, ln)),
+        ...tri6(f.at(c - wh / 2, ln), f.at(c + wh / 2, ln), f.at(c + wt / 2, ln + lh)), ...tri6(f.at(c - wh / 2, ln), f.at(c + wt / 2, ln + lh), f.at(c - wt / 2, ln + lh)));
+      const fa = f.at(c - w / 2, 0), fb = f.at(c + w / 2, 0);
+      folds.push([fa[0], fa[1], fb[0], fb[1]]);
+      /* the slot sits in the neighbouring panel, a little way in from the shared edge */
+      const oc = o.len - c * o.len / f.len, half = (w + 0.5) / 2, s0 = o.at(oc - half, -ins), s1 = o.at(oc + half, -ins);
+      for (const [ds, dh] of [[-half - 1, -ins - 1.2], [half + 1, -ins - 1.2], [-half - 1, -ins + 1.2], [half + 1, -ins + 1.2]]) { const q = o.at(oc + ds, dh); if (!inPanel(L.p[1 - s], q[0], q[1])) return null; }
+      const sl = [s0[0], s0[1], s1[0], s1[1]];
+      for (const other of slitsIn[L.p[1 - s]]) if (segDist(sl, other) < 1.5) return null;
+      for (const other of slits) if (segDist(sl, other) < 1.5) return null;
+      slits.push(sl);
+      marks.push({ on: 'tab', p: f.at(c, ln + lh * 0.45), ang: Math.atan2(f.dy, f.dx), h: hh, mw: (wt + wh) * 0.4 }, { on: 'other', s: c, inset: ins + 1.3 + hh / 2, h: hh, mw: w + 2 });
+    }
+    return { type: 'lock', poly, T6: Float64Array.from(T), folds, slits, marks, depth: ln + lh };
+  };
+
+  const tabs = [], tabOn = new Int8Array(nl).fill(-1), tabOf = new Array(nl), count = { lock: 0, flap: 0, none: 0 };
+  const cuts = [];
+  for (let l = 0; l < nl; l++) if (cutLink[l]) cuts.push(l);
+  cuts.sort((a, b) => links[b].len - links[a].len);
+  for (const l of cuts) {
+    const L = links[l];
+    if (opt.joint === 'none') { count.none++; continue; }
+    /* the tab goes on the smaller panel, so the slot or the glue lands on the roomier one */
+    const order = panels[L.p[0]].area <= panels[L.p[1]].area ? [0, 1] : [1, 0];
+    let got = null;
+    const attempt = make => { for (const s of order) { const t = make(s); if (t && fits(t.T6, U.piece[L.p[s]])) { got = t; got.side = s; return true; } } return false; };
+    if (opt.joint === 'lock') attempt(s => lock(L, s));
+    if (!got) for (const [sc, am, sh] of [[1, AMAX, 0], [0.7, AMAX, 0], [0.7, 0.5, 0], [1, AMAX, 1], [0.7, AMAX, 1], [0.45, AMAX, 0], [0.45, AMAX, 1], [0.45, 0.5, 1]]) if (attempt(s => flap(L, s, Math.max(D, 4) * sc, am, sh))) break;
+    if (!got) { count.none++; continue; }
+    got.link = l; got.A = L.p[got.side]; got.B = L.p[1 - got.side]; got.pc = U.piece[got.A]; got.id = tabs.length;
+    /* where the mating panel would sit if it stayed hinged here: the tab lies on it once folded */
+    got.Mhyp = childM(L, got.A, U.M[got.A]);
+    const o = frame(L, 1 - got.side), fl = frame(L, got.side).len;
+    got.labels = got.marks.map(m => {
+      if (m.on === 'tab') return { own: 'tab', p: m.p, ang: m.ang, h: m.h, mw: m.mw };
+      /* the matching number sits just inside the neighbouring panel, if there is room for it */
+      const so = o.len - m.s * o.len / fl, q = o.at(so, -m.inset), far = o.at(so, -m.inset - m.h * 0.6);
+      return inPanel(got.B, q[0], q[1]) && inPanel(got.B, far[0], far[1]) ? { own: 'panel', p: q, ang: Math.atan2(o.dy, o.dx), h: m.h, mw: m.mw } : null;
+    }).filter(Boolean);
+    tabs.push(got); tabOn[l] = got.side; tabOf[l] = got; accepted[got.pc].push(got);
+    for (const sl of got.slits) slitsIn[got.B].push(sl);
+    count[got.type]++;
+  }
+
+  /* walk the cut edges round each piece; a tab replaces the straight edge it grows from */
+  const seen = new Uint8Array(nh), loops = [], edges = [];
+  const inChain = h => { const l = heLink[h]; return l >= 0 && tabOn[l] === heSide[h] && links[l].hes[heSide[h]][0] !== h; };
+  for (let h0 = 0; h0 < nh; h0++) {
+    if (seen[h0] || !isCut(h0) || inChain(h0)) continue;
+    const pts = [];
+    let h = h0, guard = 0;
+    do {
+      seen[h] = 1;
+      const l = heLink[h];
+      if (l >= 0 && tabOn[l] === heSide[h]) { if (links[l].hes[heSide[h]][0] === h) { pts.push(P(h)); for (const q of tabOf[l].poly) pts.push(q); } } else pts.push(P(h));
+      h = nb[h];
+    } while (h !== h0 && h >= 0 && guard++ < 1e6);
+    if (pts.length >= 3) loops.push({ pc: U.piece[panelOf[(h0 / 3) | 0]], pts });
+  }
+  for (let h = 0; h < nh; h++) if (isCut(h)) { const a = P(h), b = P(nxt(h)); edges.push({ p: panelOf[(h / 3) | 0], seg: [a[0], a[1], b[0], b[1]], fold: heLink[h] >= 0 && tabOn[heLink[h]] === heSide[h] && tabOf[heLink[h]].type === 'flap' }); }
+  const pts = Array.from({ length: U.npieces }, () => []);
+  for (const lp of loops) for (const q of lp.pts) pts[lp.pc].push(q);
+  for (let pc = 0; pc < U.npieces; pc++) if (!pts[pc].length) pts[pc].push([0, 0]);
+  return { X, k, tabs, loops, edges, pts, count, cuts: cuts.length };
+}
+
+/* =====================================================================
+   7. Lines on the sheet (millimetres, Y up, origin at the sheet's front left corner)
+   ===================================================================== */
+const GLYPH = {
+  0: [[0, 0, 4, 0, 4, 6, 0, 6, 0, 0]], 1: [[1, 5, 2, 6, 2, 0]], 2: [[0, 6, 4, 6, 4, 3, 0, 3, 0, 0, 4, 0]], 3: [[0, 6, 4, 6, 4, 0, 0, 0], [1, 3, 4, 3]],
+  4: [[0, 6, 0, 3, 4, 3], [4, 6, 4, 0]], 5: [[4, 6, 0, 6, 0, 3, 4, 3, 4, 0, 0, 0]], 6: [[4, 6, 0, 6, 0, 0, 4, 0, 4, 3, 0, 3]], 7: [[0, 6, 4, 6, 1.5, 0]],
+  8: [[0, 0, 4, 0, 4, 6, 0, 6, 0, 0], [0, 3, 4, 3]], 9: [[4, 3, 0, 3, 0, 6, 4, 6, 4, 0, 0, 0]],
+};
+function textStrokes(text, x, y, ang, h) {
+  /* single-line digits, centred on x,y, baseline along ang */
+  const s = h / 6, adv = 5.6 * s, w = adv * text.length - 1.6 * s, c = Math.cos(ang), sn = Math.sin(ang), out = [];
+  [...text].forEach((ch, i) => {
+    for (const st of GLYPH[ch] || []) {
+      const l = [];
+      for (let j = 0; j < st.length; j += 2) { const gx = i * adv + st[j] * s - w / 2, gy = st[j + 1] * s - h / 2; l.push(x + gx * c - gy * sn, y + gx * sn + gy * c); }
+      out.push(l);
+    }
+  });
+  return out;
+}
+
+function buildLines(topo, U, J, place, o) {
+  const { panels, links, panelOf } = topo, np = panels.length, k = J.k, X = J.X, mirror = o.inside;
+  const S = (pc, x, y) => { const m = place[pc], sx = m[0] * x - m[1] * y + m[2] + o.margin, sy = m[1] * x + m[0] * y + m[3] + o.margin; return [mirror ? o.W - sx : sx, sy]; };
+  const Sdir = (pc, ang) => { const m = place[pc], a = ang + Math.atan2(m[1], m[0]); return mirror ? Math.PI - a : a; };
+  const layers = { label: [], contour: [], mountain: [], valley: [], cut: [], outline: [] };
+  /* owners tell the 3D view which panel or tab a mark sits on */
+  const owners = [], prims = { tris: [], lines: [] };
+  const aff = f => { const O = f(0, 0), A = f(1, 0), B = f(0, 1), a = A[0] - O[0], b = A[1] - O[1], c = B[0] - O[0], d = B[1] - O[1], det = a * d - b * c; return { fwd: [a, b, c, d, O[0], O[1]], inv: [d / det, -b / det, -c / det, a / det, (c * O[1] - d * O[0]) / det, (b * O[0] - a * O[1]) / det] }; };
+  for (let p = 0; p < np; p++) { const m = U.M[p], pc = U.piece[p]; owners.push({ b: p, panel: p, link: -1, off: 0, ...aff((x, y) => S(pc, (m[0] * x - m[1] * y + m[2]) * k, (m[1] * x + m[0] * y + m[3]) * k)) }); }
+  for (const t of J.tabs) { const m = t.Mhyp; owners.push({ b: t.B, panel: t.A, link: t.link, off: t.type === 'lock' ? 0.25 : -0.25, ...aff((x, y) => S(t.pc, (m[0] * x - m[1] * y + m[2]) * k, (m[1] * x + m[0] * y + m[3]) * k)) }); }
+
+  const dest = { label: o.rLabel, contour: o.rContour, fold: o.rFold, cut: o.rCut };
+  for (const lp of J.loops) { const l = []; for (const q of lp.pts) l.push(...S(lp.pc, q[0], q[1])); l.push(l[0], l[1]); layers.outline.push(l); }
+  for (let t = 0; t < panelOf.length; t++) { const p = panelOf[t], pc = U.piece[p]; prims.tris.push({ o: p, tab: 0, p: [...S(pc, X[6 * t], X[6 * t + 1]), ...S(pc, X[6 * t + 2], X[6 * t + 3]), ...S(pc, X[6 * t + 4], X[6 * t + 5])] }); }
+  for (const e of J.edges) { const pc = U.piece[e.p]; prims.lines.push({ o: e.p, kind: e.fold ? 'fold' : 'cut', p: [...S(pc, e.seg[0], e.seg[1]), ...S(pc, e.seg[2], e.seg[3])] }); }
+  let nm = 0, nvl = 0, cutLen = 0, minEdge = Infinity;
+  const fold = (pc, seg, theta, owner) => {
+    if (Math.abs(theta) < 0.01) return;
+    const ridge = (theta > 0) !== mirror, l = [...S(pc, seg[0], seg[1]), ...S(pc, seg[2], seg[3])];
+    (ridge ? layers.mountain : layers.valley).push(l);
+    if (ridge) nm++; else nvl++;
+    if (owner >= 0) prims.lines.push({ o: owner, kind: 'fold', p: l });
+  };
+  for (const L of links) {
+    minEdge = Math.min(minEdge, L.len * k);
+    if (!(U.inTree[L.id] || U.joined[L.id])) continue;
+    const p = L.p[0], m = U.M[p], a = apM(m, L.la[0]), b = apM(m, L.lb[0]);
+    fold(U.piece[p], [a[0] * k, a[1] * k, b[0] * k, b[1] * k], L.theta, p);
+  }
+  J.tabs.forEach((t, i) => {
+    const own = np + i, L = links[t.link];
+    for (let j = 0; j < t.T6.length; j += 6) prims.tris.push({ o: own, tab: 1, p: [...S(t.pc, t.T6[j], t.T6[j + 1]), ...S(t.pc, t.T6[j + 2], t.T6[j + 3]), ...S(t.pc, t.T6[j + 4], t.T6[j + 5])] });
+    for (const f of t.folds) fold(t.pc, f, L.theta, -1);
+    const pcB = U.piece[t.B];
+    for (const s of t.slits) { const l = [...S(pcB, s[0], s[1]), ...S(pcB, s[2], s[3])]; layers.cut.push(l); prims.lines.push({ o: t.B, kind: 'cut', p: l }); cutLen += Math.hypot(l[2] - l[0], l[3] - l[1]); }
+    /* the tab's own outline, for the 3D view */
+    const f0 = t.folds[0], fl = t.folds[t.folds.length - 1], ol = [...S(t.pc, f0[0], f0[1])];
+    if (t.type === 'flap') { for (const q of t.poly) ol.push(...S(t.pc, q[0], q[1])); ol.push(...S(t.pc, fl[2], fl[3])); prims.lines.push({ o: own, kind: 'cut', p: ol }); }
+    else for (let j = 0; j < t.poly.length; j += 8) { const l = []; for (let q = j; q < j + 8; q++) l.push(...S(t.pc, t.poly[q][0], t.poly[q][1])); prims.lines.push({ o: own, kind: 'cut', p: l }); }
+    if (dest.label !== 'off') for (const lb of t.labels) {
+      const pc = lb.own === 'tab' ? t.pc : pcB, q = S(pc, lb.p[0], lb.p[1]);
+      let ang = Sdir(pc, lb.ang);
+      if (Math.cos(ang) < -1e-9) ang += Math.PI;
+      const txt = String(i + 1), hgt = Math.min(lb.h, lb.mw * 6 / (5.6 * txt.length - 1.6));
+      if (hgt < 0.9) continue;
+      for (const l of textStrokes(txt, q[0], q[1], ang, hgt)) { layers.label.push(l); prims.lines.push({ o: lb.own === 'tab' ? own : t.B, kind: 'label', p: l }); }
+    }
+  });
+  for (const l of layers.outline) for (let i = 0; i + 3 < l.length; i += 2) cutLen += Math.hypot(l[i + 2] - l[i], l[i + 3] - l[i + 1]);
+
+  /* contour lines: where level planes cross each panel */
+  if (dest.contour !== 'off') {
+    const dz = Math.max(0.3, o.contourGap) / k, z0 = topo.lo[2], pos = topo.pos, T = topo.tri, loc = topo.loc;
+    for (let p = 0; p < np; p++) {
+      if (Math.abs(panels[p].n[2]) > 0.999) continue;
+      const byLevel = new Map();
+      for (const t of panels[p].tris) {
+        const z = [pos[3 * T[3 * t] + 2], pos[3 * T[3 * t + 1] + 2], pos[3 * T[3 * t + 2] + 2]];
+        const j0 = Math.ceil((Math.min(z[0], z[1], z[2]) - z0) / dz - 0.5), j1 = Math.floor((Math.max(z[0], z[1], z[2]) - z0) / dz - 0.5);
+        for (let j = j0; j <= j1; j++) {
+          const zl = z0 + (j + 0.5) * dz, q = [];
+          for (let c = 0; c < 3 && q.length < 4; c++) {
+            const c2 = (c + 1) % 3, za = z[c] - zl, zb = z[c2] - zl;
+            if ((za < 0) === (zb < 0)) continue;
+            const f = za / (za - zb);
+            q.push(loc[6 * t + 2 * c] + (loc[6 * t + 2 * c2] - loc[6 * t + 2 * c]) * f, loc[6 * t + 2 * c + 1] + (loc[6 * t + 2 * c2 + 1] - loc[6 * t + 2 * c + 1]) * f);
+          }
+          if (q.length === 4) { const l = byLevel.get(j); if (l) l.push(q); else byLevel.set(j, [q]); }
+        }
+      }
+      const m = U.M[p], pc = U.piece[p];
+      for (const segs of byLevel.values()) {
+        /* pieces of one level line inside a panel lie on one straight line: join the ones that touch */
+        const a = segs[0];
+        let dx = a[2] - a[0], dy = a[3] - a[1];
+        const dl = Math.hypot(dx, dy);
+        if (dl < 1e-12) continue;
+        dx /= dl; dy /= dl;
+        const iv = segs.map(s => { const t0 = (s[0] - a[0]) * dx + (s[1] - a[1]) * dy, t1 = (s[2] - a[0]) * dx + (s[3] - a[1]) * dy; return [Math.min(t0, t1), Math.max(t0, t1)]; }).sort((u, v) => u[0] - v[0]);
+        const runs = [iv[0].slice()];
+        for (const r of iv.slice(1)) { const last = runs[runs.length - 1]; if (r[0] <= last[1] + dl * 1e-6 + topo.eps) last[1] = Math.max(last[1], r[1]); else runs.push(r.slice()); }
+        for (const r of runs) {
+          if ((r[1] - r[0]) * k < 0.4) continue;
+          const e0 = apM(m, [a[0] + dx * r[0], a[1] + dy * r[0]]), e1 = apM(m, [a[0] + dx * r[1], a[1] + dy * r[1]]);
+          const l = [...S(pc, e0[0] * k, e0[1] * k), ...S(pc, e1[0] * k, e1[1] * k)];
+          layers.contour.push(l); prims.lines.push({ o: p, kind: 'contour', p: l });
+        }
+      }
+    }
+  }
+  return { layers, owners, prims, stats: { nm, nvl, cutLen, minEdge: Number.isFinite(minEdge) ? minEdge : 0 } };
+}
+
+/* =====================================================================
+   8. Export: SVG, LightBurn project, DXF
+   ===================================================================== */
+const ELEMENTS = [
+  { id: 'label', label: 'edge numbers', color: '#FF00FF', route: 'rLabel', slot: 7, dxf: 6 },
+  { id: 'contour', label: 'contour lines', color: '#FF8000', route: 'rContour', slot: 5, dxf: 30 },
+  { id: 'mountain', label: 'mountain folds', color: '#0000FF', route: 'rFold', slot: 1, dxf: 5 },
+  { id: 'valley', label: 'valley folds', color: '#00A000', route: 'rFold', slot: 11, dxf: 3 },
+  { id: 'cut', label: 'slots', color: '#FF0000', route: 'rCut', slot: 2, dxf: 1 },
+  { id: 'outline', label: 'outline cut', color: '#000000', route: 'rCut', slot: 0, dxf: 7 },
+];
+const routeOf = el => $(el.route).value;
+const dottedFolds = () => $('perf').checked;
+const numIn = (id, lo, hi, def) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def; };
+
+function dashLine(x0, y0, x1, y1, pattern, out) {
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  if (len < 1e-9) return;
+  const ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+  let s = 0, i = 0;
+  while (s < len - 1e-9) {
+    const e = Math.min(len, s + pattern[i % pattern.length]);
+    if (i % 2 === 0 && e - s > 0.05) out.push([x0 + ux * s, y0 + uy * s, x0 + ux * e, y0 + uy * e]);
+    s = e; i++;
+  }
+}
+/* the geometry a tool actually receives: folds become real dashes where the tool needs them */
+function exportLines(id, dest) {
+  const src = st.layers[id];
+  if (id !== 'mountain' && id !== 'valley') return src;
+  const out = [];
+  if (dest === 'ink') {
+    const pattern = id === 'valley' ? [3, 2] : [6, 1.6, 0.8, 1.6];
+    for (const s of src) dashLine(s[0], s[1], s[2], s[3], pattern, out);
+    return out;
+  }
+  if (!dottedFolds()) return src;
+  /* dots for the cutter: a whole number of cuts per fold, spaced evenly, with half a gap at each end
+     so no cut touches the corner where the fold meets a cut line */
+  const dash = numIn('perfDash', 0.3, 20, 1), gap = numIn('perfGap', 0.3, 20, 1.5);
+  for (const s of src) {
+    const len = Math.hypot(s[2] - s[0], s[3] - s[1]);
+    if (len < 1e-9) continue;
+    const n = Math.max(1, Math.round(len / (dash + gap))), pitch = len / n, cut = pitch * dash / (dash + gap);
+    const ux = (s[2] - s[0]) / len, uy = (s[3] - s[1]) / len;
+    for (let i = 0; i < n; i++) {
+      const a = i * pitch + (pitch - cut) / 2, b = a + cut;
+      out.push([s[0] + ux * a, s[1] + uy * a, s[0] + ux * b, s[1] + uy * b]);
+    }
+  }
+  return out;
+}
+
+const f3 = n => (+n.toFixed(3)).toString();
+const f4 = n => (+n.toFixed(4)).toString();
+/* SVG has Y down, so the sheet is flipped on the way out */
+function pathData(lines, H) {
+  let d = '';
+  for (const l of lines) {
+    d += 'M' + f3(l[0]) + ' ' + f3(H - l[1]);
+    for (let i = 2; i < l.length; i += 2) d += 'L' + f3(l[i]) + ' ' + f3(H - l[i + 1]);
+  }
+  return d;
+}
+/* the groups a file holds, in the order they should run: ink first, then folds, slots, and the outline last */
+function activeGroups(which) {
+  const out = [];
+  if (!st.layers) return out;
+  for (const pass of ['ink', 'laser']) {
+    for (const el of ELEMENTS) {
+      const dest = routeOf(el);
+      if (dest !== pass || (which !== 'both' && dest !== which)) continue;
+      const lines = exportLines(el.id, dest);
+      if (lines.length) out.push({ el, dest, lines });
+    }
+  }
+  return out;
+}
+
+function buildSVG(which) {
+  const { W, H } = st.lay, groups = activeGroups(which);
+  if (!groups.length) return null;
+  const body = groups.map(g => `<g id="${g.dest}-${g.el.id}" inkscape:groupmode="layer" inkscape:label="${g.dest}: ${g.el.label}" fill="none" stroke="${g.el.color}" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round"><path d="${pathData(g.lines, H)}"/></g>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${f3(W)}mm" height="${f3(H)}mm" viewBox="0 0 ${f3(W)} ${f3(H)}">\n${body.join('\n')}\n</svg>\n`;
+}
+
+/* ---- LightBurn project (.lbrn2): one named layer per line type, on LightBurn's own palette slots ---- */
+function buildLBRN(which) {
+  const { W, H } = st.lay, groups = activeGroups(which);
+  if (!groups.length) return null;
+  const ox = numIn('lbX', -5000, 5000, 0), oy = numIn('lbY', -5000, 5000, 0);
+  const set = {
+    cut: [numIn('lbCutS', 0.1, 2000, 20), numIn('lbCutP', 0, 100, 100)],
+    out: [numIn('lbOutS', 0.1, 2000, 12), numIn('lbOutP', 0, 100, 100)],
+    fold: [numIn('lbFoldS', 0.1, 2000, 100), numIn('lbFoldP', 0, 100, 100)],
+    pen: [numIn('lbPenS', 0.1, 2000, 25), numIn('lbPenP', 0, 100, 100)],
+  };
+  let layers = '', shapes = '';
+  groups.forEach((g, order) => {
+    const slot = g.el.slot, isFold = g.el.id === 'mountain' || g.el.id === 'valley', dotted = isFold && g.dest === 'laser' && dottedFolds();
+    const [speed, power] = g.dest === 'ink' ? set.pen : g.el.id === 'outline' ? set.out : (g.el.id === 'cut' || dotted) ? set.cut : set.fold;
+    const name = (g.dest === 'ink' ? 'Ink: ' : 'Laser: ') + g.el.label + (dotted ? ', dotted' : '');
+    layers += `    <CutSetting type="Cut">\n        <index Value="${slot}"/>\n        <name Value="${name}"/>\n        <minPower Value="${f4(power)}"/>\n        <maxPower Value="${f4(power)}"/>\n        <maxPower2 Value="${f4(power)}"/>\n        <speed Value="${f4(speed)}"/>\n        <priority Value="${order}"/>\n    </CutSetting>\n`;
+    for (const l of g.lines) {
+      let n = l.length / 2, verts = '', prims = '';
+      const closed = n > 3 && Math.abs(l[0] - l[2 * n - 2]) < 1e-6 && Math.abs(l[1] - l[2 * n - 1]) < 1e-6;
+      if (closed) n--;
+      for (let i = 0; i < n; i++) {
+        verts += `V${f4(ox + l[2 * i])} ${f4(oy + l[2 * i + 1])}c0x1c1x1`;
+        if (i) prims += `L${i - 1} ${i}`;
+      }
+      if (closed) prims += `L${n - 1} 0`;
+      shapes += `            <Shape Type="Path" CutIndex="${slot}">\n                <XForm>1 0 0 1 0 0</XForm>\n                <VertList>${verts}</VertList>\n                <PrimList>${prims}</PrimList>\n            </Shape>\n`;
+    }
+  });
+  const note = `Kirigami object maker. Sheet ${f3(W)} x ${f3(H)} mm, front left corner at X${f4(ox)} Y${f4(oy)}.`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<LightBurnProject AppVersion="1.7.03" FormatVersion="1" MaterialHeight="0" MirrorX="False" MirrorY="False">\n`
+    + `    <UIPrefs>\n        <Optimize_ByLayer Value="1"/>\n        <Optimize_ByGroup Value="-1"/>\n        <Optimize_ByPriority Value="0"/>\n        <Optimize_WhichDirection Value="0"/>\n        <Optimize_InnerToOuter Value="0"/>\n        <Optimize_ByDirection Value="0"/>\n        <Optimize_ReduceTravel Value="1"/>\n        <Optimize_HideBacklash Value="0"/>\n        <Optimize_ReduceDirChanges Value="0"/>\n        <Optimize_ChooseCorners Value="0"/>\n        <Optimize_AllowReverse Value="1"/>\n        <Optimize_RemoveOverlaps Value="0"/>\n        <Optimize_OptimalEntryPoint Value="1"/>\n        <Optimize_OverlapDist Value="0.025"/>\n    </UIPrefs>\n`
+    + layers
+    + `    <Shape Type="Group">\n        <XForm>1 0 0 1 0 0</XForm>\n        <Children>\n${shapes}        </Children>\n    </Shape>\n`
+    + `    <Notes ShowOnLoad="0" Notes="${note}"/>\n</LightBurnProject>\n`;
+}
+
+/* ---- DXF (R12, millimetres, one layer per line type, Y up) ---- */
+function buildDXF(which) {
+  const { W, H } = st.lay, groups = activeGroups(which);
+  if (!groups.length) return null;
+  const o = [];
+  const w = (...pairs) => { for (let i = 0; i < pairs.length; i += 2) o.push(pairs[i], pairs[i + 1]); };
+  const lname = g => (g.dest + '_' + g.el.id).toUpperCase();
+  w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 4, 9, '$MEASUREMENT', 70, 1,
+    9, '$EXTMIN', 10, 0, 20, 0, 9, '$EXTMAX', 10, f4(W), 20, f4(H), 0, 'ENDSEC');
+  w(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LTYPE', 70, 1, 0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, 0, 0, 'ENDTAB');
+  w(0, 'TABLE', 2, 'LAYER', 70, groups.length);
+  for (const g of groups) w(0, 'LAYER', 2, lname(g), 70, 0, 62, g.el.dxf, 6, 'CONTINUOUS');
+  w(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
+  for (const g of groups) {
+    const layer = lname(g);
+    for (const l of g.lines) {
+      if (l.length === 4) { w(0, 'LINE', 8, layer, 10, f4(l[0]), 20, f4(l[1]), 11, f4(l[2]), 21, f4(l[3])); continue; }
+      let n = l.length / 2;
+      const closed = n > 3 && Math.abs(l[0] - l[2 * n - 2]) < 1e-6 && Math.abs(l[1] - l[2 * n - 1]) < 1e-6;
+      if (closed) n--;
+      w(0, 'POLYLINE', 8, layer, 66, 1, 70, closed ? 1 : 0);
+      for (let i = 0; i < n; i++) w(0, 'VERTEX', 8, layer, 10, f4(l[2 * i]), 20, f4(l[2 * i + 1]));
+      w(0, 'SEQEND', 8, layer);
+    }
+  }
+  w(0, 'ENDSEC', 0, 'EOF');
+  return o.join('\n') + '\n';
+}
+
+const FORMATS = {
+  svg: { build: buildSVG, mime: 'image/svg+xml', label: 'SVG' },
+  lbrn2: { build: buildLBRN, mime: 'application/xml', label: 'LightBurn project' },
+  dxf: { build: buildDXF, mime: 'image/vnd.dxf', label: 'DXF' },
+};
+
+/* =====================================================================
+   9. Flat preview
+   ===================================================================== */
+function renderFlat() {
+  const host = $('flat'), lay = st.lay;
+  if (!lay || !st.layers) { host.textContent = ''; return; }
+  const { W, H } = lay, pad = Math.max(W, H) * 0.075, fs = pad * 0.36;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f3(-pad * 0.5)} ${f3(-pad * 0.4)} ${f3(W + pad * 1.7)} ${f3(H + pad * 1.5)}" role="img" aria-label="Flat net on the sheet">`;
+  s += `<rect x="0" y="0" width="${f3(W)}" height="${f3(H)}" fill="#fffdf6" stroke="rgba(0,0,0,.28)" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+  s += `<path d="${pathData(st.layers.outline, H)}" fill="rgba(20,40,30,.07)" fill-rule="evenodd"/>`;
+  let tabs = '';
+  for (const t of st.prims.tris) if (t.tab) tabs += `M${f3(t.p[0])} ${f3(H - t.p[1])}L${f3(t.p[2])} ${f3(H - t.p[3])}L${f3(t.p[4])} ${f3(H - t.p[5])}Z`;
+  if (tabs) s += `<path d="${tabs}" fill="rgba(20,40,30,.10)"/>`;
+  const dashFor = { mountain: '8 3 2 3', valley: '4 3' };
+  for (const el of ELEMENTS) {
+    if (routeOf(el) === 'off') continue;
+    const lines = st.layers[el.id];
+    if (!lines.length) continue;
+    const wdt = el.id === 'label' || el.id === 'contour' ? 0.9 : 1.5;
+    s += `<path d="${pathData(lines, H)}" fill="none" stroke="${el.color}" stroke-width="${wdt}" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"${dashFor[el.id] ? ` stroke-dasharray="${dashFor[el.id]}"` : ''}/>`;
+  }
+  const lab = `font-family="Martian Mono,ui-monospace,monospace" font-size="${f3(fs)}" fill="currentColor"`;
+  s += `<text x="${f3(W / 2)}" y="${f3(H + pad * 0.62)}" text-anchor="middle" ${lab}>${f3(W)} mm</text>`;
+  s += `<text transform="translate(${f3(W + pad * 0.62)} ${f3(H / 2)}) rotate(90)" text-anchor="middle" ${lab}>${f3(H)} mm</text>`;
+  s += '</svg>';
+  host.innerHTML = s;
+  host.style.color = getComputedStyle(document.body).getPropertyValue('--muted');
+}
+
+/* =====================================================================
+   10. Folded preview (WebGL 2): the net lifts off the sheet and closes
+   ===================================================================== */
+const view = { yaw: -0.6, pitch: 0.55, zoom: 1, t: 1, dirty: true, geom: true, counts: { paper: 0, lines: 0 } };
+let gl = null, prog = null, bufs = null, loc = null;
+
+function initGL() {
+  const cv = $('gl');
+  gl = cv.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: false });
+  if (!gl) { $('glmsg').style.display = 'flex'; cv.style.display = 'none'; return; }
+  const vs = `#version 300 es
+in vec3 aPos; in vec4 aCol;
+uniform mat4 uMVP;
+out vec3 vW; out vec4 vCol;
+void main(){ vW = aPos; vCol = aCol; gl_Position = uMVP*vec4(aPos,1.0); }`;
+  const fs = `#version 300 es
+precision highp float;
+in vec3 vW; in vec4 vCol; uniform float uLit; out vec4 o;
+void main(){ vec3 c = vCol.rgb;
+  if (uLit > 0.5) { vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); float l = abs(dot(n, normalize(vec3(0.35,-0.5,0.8)))); c *= 0.6 + 0.44*l; if (!gl_FrontFacing) c *= vec3(0.82,0.86,0.92); }
+  o = vec4(c, vCol.a); }`;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(prog, 0, 'aPos'); gl.bindAttribLocation(prog, 1, 'aCol');
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl = null; $('glmsg').style.display = 'flex'; cv.style.display = 'none'; return; }
+  loc = { mvp: gl.getUniformLocation(prog, 'uMVP'), lit: gl.getUniformLocation(prog, 'uLit') };
+  bufs = {};
+  for (const name of ['paper', 'lines']) {
+    const vao = gl.createVertexArray(), vb = gl.createBuffer();
+    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 16, 12);
+    bufs[name] = { vao, vb };
+  }
+  gl.bindVertexArray(null);
+  let drag = null;
+  cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return;
+    view.yaw += (e.clientX - drag.x) * 0.008;
+    view.pitch = Math.max(-1.2, Math.min(1.55, view.pitch + (e.clientY - drag.y) * 0.008));
+    drag = { x: e.clientX, y: e.clientY }; view.dirty = true;
+  });
+  const end = () => { drag = null; };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  cv.addEventListener('wheel', e => { e.preventDefault(); view.zoom = Math.max(0.3, Math.min(3, view.zoom * Math.exp(e.deltaY * 0.001))); view.dirty = true; }, { passive: false });
+  new ResizeObserver(() => { view.dirty = true; }).observe(cv);
+}
+
+/* interleaved writer: 3 floats + 4 colour bytes per vertex */
+function vertexWriter() {
+  let cap = 4096, n = 0, ab = new ArrayBuffer(cap * 16), f = new Float32Array(ab), u = new Uint8Array(ab);
+  return {
+    push(x, y, z, r, g, b, a) {
+      if (n === cap) { cap *= 2; const nb = new ArrayBuffer(cap * 16); new Uint8Array(nb).set(u); ab = nb; f = new Float32Array(ab); u = new Uint8Array(ab); }
+      f[n * 4] = x; f[n * 4 + 1] = y; f[n * 4 + 2] = z;
+      u[n * 16 + 12] = r; u[n * 16 + 13] = g; u[n * 16 + 14] = b; u[n * 16 + 15] = a; n++;
+    },
+    get count() { return n; },
+    data() { return new Uint8Array(ab, 0, n * 16); },
+  };
+}
+
+function mat4mul(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+  return o;
+}
+
+/* 3D moves are 3 rows of [r r r t] */
+const I34 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+function mul34(A, B) {
+  const o = new Array(12);
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) o[4 * r + c] = A[4 * r] * B[c] + A[4 * r + 1] * B[4 + c] + A[4 * r + 2] * B[8 + c];
+    o[4 * r + 3] = A[4 * r] * B[3] + A[4 * r + 1] * B[7] + A[4 * r + 2] * B[11] + A[4 * r + 3];
+  }
+  return o;
+}
+function rotAxis(a, d, phi) {
+  const c = Math.cos(phi), s = Math.sin(phi), t = 1 - c, [x, y, z] = d;
+  const R = [t * x * x + c, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + c, t * y * z - s * x, t * x * z - s * y, t * y * z + s * x, t * z * z + c];
+  return [R[0], R[1], R[2], a[0] - (R[0] * a[0] + R[1] * a[1] + R[2] * a[2]), R[3], R[4], R[5], a[1] - (R[3] * a[0] + R[4] * a[1] + R[5] * a[2]), R[6], R[7], R[8], a[2] - (R[6] * a[0] + R[7] * a[1] + R[8] * a[2])];
+}
+const ap34 = (M, p) => [M[0] * p[0] + M[1] * p[1] + M[2] * p[2] + M[3], M[4] * p[0] + M[5] * p[1] + M[6] * p[2] + M[7], M[8] * p[0] + M[9] * p[1] + M[10] * p[2] + M[11]];
+function quatOf(m) {
+  /* m: 3x3 rows */
+  const tr = m[0] + m[4] + m[8];
+  let q;
+  if (tr > 0) { const s = Math.sqrt(tr + 1) * 2; q = [(m[7] - m[5]) / s, (m[2] - m[6]) / s, (m[3] - m[1]) / s, s / 4]; }
+  else if (m[0] > m[4] && m[0] > m[8]) { const s = Math.sqrt(1 + m[0] - m[4] - m[8]) * 2; q = [s / 4, (m[1] + m[3]) / s, (m[2] + m[6]) / s, (m[7] - m[5]) / s]; }
+  else if (m[4] > m[8]) { const s = Math.sqrt(1 + m[4] - m[0] - m[8]) * 2; q = [(m[1] + m[3]) / s, s / 4, (m[5] + m[7]) / s, (m[2] - m[6]) / s]; }
+  else { const s = Math.sqrt(1 + m[8] - m[0] - m[4]) * 2; q = [(m[2] + m[6]) / s, (m[5] + m[7]) / s, s / 4, (m[3] - m[1]) / s]; }
+  return q[3] < 0 ? q.map(v => -v) : q;
+}
+function slerpToIdentity(q, e) {
+  const om = Math.acos(Math.max(-1, Math.min(1, q[3])));
+  let a = 1 - e, b = e;
+  if (om > 1e-5) { const so = Math.sin(om); a = Math.sin((1 - e) * om) / so; b = Math.sin(e * om) / so; }
+  const x = q[0] * a, y = q[1] * a, z = q[2] * a, w = q[3] * a + b, n = Math.hypot(x, y, z, w) || 1;
+  const X = x / n, Y = y / n, Z = z / n, Wq = w / n;
+  return [1 - 2 * (Y * Y + Z * Z), 2 * (X * Y - Z * Wq), 2 * (X * Z + Y * Wq), 2 * (X * Y + Z * Wq), 1 - 2 * (X * X + Z * Z), 2 * (Y * Z - X * Wq), 2 * (X * Z - Y * Wq), 2 * (Y * Z + X * Wq), 1 - 2 * (X * X + Y * Y)];
+}
+
+/* each piece starts flat on the sheet and ends as the model, standing on the sheet */
+function buildPoses() {
+  const { topo, unf: U, lay, owners } = st, k = lay.k, poses = [];
+  const cm = [(topo.lo[0] + topo.hi[0]) / 2, (topo.lo[1] + topo.hi[1]) / 2, topo.lo[2]];
+  for (const r of U.roots) {
+    const P = topo.panels[r], f = owners[r].fwd, sgn = f[0] * f[3] - f[1] * f[2] > 0 ? 1 : -1;
+    const R0 = [];
+    for (let c = 0; c < 3; c++) R0.push((f[0] * P.u[c] + f[2] * P.v[c]) / k);
+    for (let c = 0; c < 3; c++) R0.push((f[1] * P.u[c] + f[3] * P.v[c]) / k);
+    for (let c = 0; c < 3; c++) R0.push(sgn * P.n[c]);
+    poses.push({ q: quatOf(R0), o: P.o, T0: [f[4] - lay.W / 2, f[5] - lay.H / 2, 0], T1: [k * (P.o[0] - cm[0]), k * (P.o[1] - cm[1]), k * (P.o[2] - cm[2])] });
+  }
+  return poses;
+}
+
+/* for every owner: where sheet point (x, y) is in the scene at fold t, as origin + x·ex + y·ey */
+function frameBasis(t) {
+  const { topo, unf: U, lay, owners } = st, k = lay.k, np = topo.panels.length;
+  const S = new Array(np);
+  for (const p of U.order) {
+    const l = U.parentLink[p];
+    if (l < 0) { S[p] = I34; continue; }
+    const L = topo.links[l], q = U.parentPanel[p], th = L.p[0] === q ? L.theta : -L.theta;
+    S[p] = mul34(S[q], rotAxis(L.a3, L.d, -(1 - t) * th));
+  }
+  const e = t * t * (3 - 2 * t);
+  const pose = st.poses.map(ps => ({ R: slerpToIdentity(ps.q, e), T: [ps.T0[0] + (ps.T1[0] - ps.T0[0]) * e, ps.T0[1] + (ps.T1[1] - ps.T0[1]) * e, ps.T0[2] + (ps.T1[2] - ps.T0[2]) * e], o: ps.o }));
+  return owners.map(ow => {
+    const F = topo.panels[ow.b], ps = pose[U.piece[ow.panel]];
+    let M = S[ow.panel];
+    if (ow.link >= 0) { const L = topo.links[ow.link], th = L.p[0] === ow.panel ? L.theta : -L.theta; M = mul34(M, rotAxis(L.a3, L.d, -(1 - t) * th)); }
+    const at = (sx, sy) => {
+      const lx = ow.inv[0] * sx + ow.inv[2] * sy + ow.inv[4], ly = ow.inv[1] * sx + ow.inv[3] * sy + ow.inv[5], off = ow.off / k;
+      const m = ap34(M, [F.o[0] + lx * F.u[0] + ly * F.v[0] + off * F.n[0], F.o[1] + lx * F.u[1] + ly * F.v[1] + off * F.n[1], F.o[2] + lx * F.u[2] + ly * F.v[2] + off * F.n[2]]);
+      const d = [m[0] - ps.o[0], m[1] - ps.o[1], m[2] - ps.o[2]], R = ps.R;
+      return [k * (R[0] * d[0] + R[1] * d[1] + R[2] * d[2]) + ps.T[0], k * (R[3] * d[0] + R[4] * d[1] + R[5] * d[2]) + ps.T[1], k * (R[6] * d[0] + R[7] * d[1] + R[8] * d[2]) + ps.T[2]];
+    };
+    const O = at(0, 0), A = at(1, 0), B = at(0, 1);
+    return [O[0], O[1], O[2], A[0] - O[0], A[1] - O[1], A[2] - O[2], B[0] - O[0], B[1] - O[1], B[2] - O[2]];
+  });
+}
+
+function uploadFrame() {
+  if (!gl || !st.prims) return;
+  const { lay, prims } = st, basis = frameBasis(view.t);
+  const paper = vertexWriter(), lines = vertexWriter();
+  const put = (w, b, x, y, c) => w.push(b[0] + x * b[3] + y * b[6], b[1] + x * b[4] + y * b[7], b[2] + x * b[5] + y * b[8], c[0], c[1], c[2], 255);
+  for (const tr of prims.tris) { const b = basis[tr.o], c = tr.tab ? [236, 224, 200] : [252, 248, 236]; for (let i = 0; i < 6; i += 2) put(paper, b, tr.p[i], tr.p[i + 1], c); }
+  const inkCol = [24, 24, 28], burn = [128, 84, 46], cols = { cut: [70, 60, 52], fold: [176, 164, 140] };
+  for (const ln of prims.lines) {
+    let c = cols[ln.kind];
+    if (!c) { const d = $(ln.kind === 'label' ? 'rLabel' : 'rContour').value; if (d === 'off') continue; c = d === 'ink' ? inkCol : burn; }
+    const b = basis[ln.o];
+    for (let i = 0; i + 3 < ln.p.length; i += 2) { put(lines, b, ln.p[i], ln.p[i + 1], c); put(lines, b, ln.p[i + 2], ln.p[i + 3], c); }
+  }
+  /* the sheet the net came from */
+  const hw = lay.W / 2, hh = lay.H / 2, sc = [150, 160, 150], zs = -0.3;
+  for (const [a, b] of [[[-hw, -hh], [hw, -hh]], [[hw, -hh], [hw, hh]], [[hw, hh], [-hw, hh]], [[-hw, hh], [-hw, -hh]]]) { lines.push(a[0], a[1], zs, sc[0], sc[1], sc[2], 255); lines.push(b[0], b[1], zs, sc[0], sc[1], sc[2], 255); }
+  for (const [name, w] of [['paper', paper], ['lines', lines]]) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufs[name].vb);
+    gl.bufferData(gl.ARRAY_BUFFER, w.data(), gl.DYNAMIC_DRAW);
+    view.counts[name] = w.count;
+  }
+}
+
+function drawGL() {
+  if (!gl || !st.lay) return;
+  if (view.geom) { view.geom = false; uploadFrame(); }
+  const cv = $('gl'), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(1, Math.round(cv.clientWidth * dpr)), h = Math.max(1, Math.round(cv.clientHeight * dpr));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  gl.viewport(0, 0, w, h);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const { W, H } = st.lay, objH = (st.topo.hi[2] - st.topo.lo[2]) * st.lay.k;
+  const rad = Math.max(0.5 * Math.hypot(W, H), objH);
+  const fov = 30 * Math.PI / 180, aspect = w / h, fit = Math.min(1, aspect);
+  const dist = rad / Math.sin(fov / 2) / fit * 1.02 * view.zoom;
+  const tx = 0, ty = 0, tz = objH * 0.3 * view.t;
+  const cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+  const ex = tx + dist * Math.sin(view.yaw) * cp, ey = ty - dist * Math.cos(view.yaw) * cp, ez = tz + dist * sp;
+  let zx = ex - tx, zy = ey - ty, zz = ez - tz;
+  const zl = Math.hypot(zx, zy, zz); zx /= zl; zy /= zl; zz /= zl;
+  let xx = -zy, xy = zx;
+  const xz = 0, xl = Math.hypot(xx, xy) || 1; xx /= xl; xy /= xl;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  const V = new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * ex + xy * ey + xz * ez), -(yx * ex + yy * ey + yz * ez), -(zx * ex + zy * ey + zz * ez), 1]);
+  const f = 1 / Math.tan(fov / 2), near = dist * 0.05, far = dist * 4, nf = 1 / (near - far);
+  const Pm = new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+  gl.useProgram(prog);
+  gl.uniformMatrix4fv(loc.mvp, false, mat4mul(Pm, V));
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.CULL_FACE);
+  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
+  gl.uniform1f(loc.lit, 1);
+  gl.bindVertexArray(bufs.paper.vao); gl.drawArrays(gl.TRIANGLES, 0, view.counts.paper);
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+  gl.uniform1f(loc.lit, 0);
+  gl.bindVertexArray(bufs.lines.vao); gl.drawArrays(gl.LINES, 0, view.counts.lines);
+  gl.bindVertexArray(null);
+}
+
+let anim = null;
+function playFold() {
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) { setFold(1); return; }
+  anim = { t0: performance.now(), from: 0, to: 1, dur: 2600 };
+}
+function setFold(t) {
+  view.t = t; $('fold').value = Math.round(t * 100); $('foldV').textContent = Math.round(t * 100) + '%'; view.geom = true; view.dirty = true;
+}
+function frame(now) {
+  if (anim) {
+    const t = Math.min(1, (now - anim.t0) / anim.dur), e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    setFold(anim.from + (anim.to - anim.from) * e);
+    if (t >= 1) anim = null;
+  }
+  if (view.dirty) { view.dirty = false; drawGL(); }
+  requestAnimationFrame(frame);
+}
+
+/* =====================================================================
+   11. Pipeline and controls
+   ===================================================================== */
+const st = { name: '', example: true, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], base: null, srcTris: 0, topo: null, unf: null, lay: null, layers: null, prims: null, owners: null, poses: null, info: null };
+const ROT = { 'z+': [0, -1, 0, 1, 0, 0, 0, 0, 1], 'z-': [0, 1, 0, -1, 0, 0, 0, 0, 1], 'x+': [1, 0, 0, 0, 0, -1, 0, 1, 0], 'x-': [1, 0, 0, 0, 0, 1, 0, -1, 0] };
+const mul3 = (a, b) => { const o = new Array(9); for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]; return o; };
+const GAP = 2.5;
+
+function params() {
+  return {
+    W: Math.max(40, +$('sheetW').value || 210), H: Math.max(40, +$('sheetH').value || 297), margin: +$('margin').value, size: +$('size').value / 100,
+    inside: $('side').value === 'in', joint: $('joint').value, tab: +$('tab').value,
+    rLabel: $('rLabel').value, rContour: $('rContour').value, rFold: $('rFold').value, rCut: $('rCut').value, contourGap: numIn('contourGap', 0.5, 30, 4),
+  };
+}
+function labels() {
+  const max = st.base ? st.base.tri.length / 3 : 0;
+  $('detailV').textContent = $('detail').value + (max && st.srcTris > +$('detail').value ? ' of ' + st.srcTris.toLocaleString('en-US') : '');
+  $('mergeV').textContent = (+$('merge').value).toFixed(1) + '°';
+  $('sizeV').textContent = $('size').value + '%';
+  $('marginV').textContent = $('margin').value + ' mm';
+  $('tabV').textContent = (+$('tab').value).toFixed(1) + ' mm';
+  $('foldV').textContent = $('fold').value + '%';
+}
+function setStatus(msg) { $('status').textContent = msg || ''; }
+
+function runDetail() {
+  const target = Math.max(4, +$('detail').value), b = st.base;
+  const m = target >= b.tri.length / 3 ? b : decimate(b, target), R = st.R, pos = new Float64Array(m.pos.length);
+  for (let i = 0; i < m.pos.length; i += 3) for (let r = 0; r < 3; r++) pos[i + r] = R[3 * r] * m.pos[i] + R[3 * r + 1] * m.pos[i + 1] + R[3 * r + 2] * m.pos[i + 2];
+  st.topo = buildTopo(pos, m.tri, +$('merge').value);
+}
+function runUnfold() {
+  const o = params();
+  st.unf = searchUnfold(st.topo, Math.max(10, o.W - 2 * o.margin), Math.max(10, o.H - 2 * o.margin), { joint: o.joint === 'none' ? 'lock' : o.joint, tab: o.tab });
+}
+function runLayout() {
+  const { topo, unf: U } = st, o = params(), aw = Math.max(10, o.W - 2 * o.margin), ah = Math.max(10, o.H - 2 * o.margin);
+  let k = fitPieces(piecePoints(topo, netCoords(topo, U.M, 1), U.piece, U.npieces), aw, ah, 0).mu, J, F;
+  /* tabs keep their size while the net grows, so the largest fit is found in a few rounds */
+  for (let it = 0; it < 6; it++) {
+    J = buildJoints(topo, U, k, o); F = fitPieces(J.pts, aw, ah, GAP);
+    if (F.mu >= 1 && F.mu < 1.004) break;
+    k *= it < 5 ? F.mu : Math.min(1, F.mu) * 0.995;
+    if (it === 5) { J = buildJoints(topo, U, k, o); F = fitPieces(J.pts, aw, ah, GAP); }
+  }
+  if (o.size < 0.999) { k *= o.size; J = buildJoints(topo, U, k, o); F = fitPieces(J.pts, aw, ah, GAP); }
+  st.lay = { W: o.W, H: o.H, k, J, fits: F.mu >= 0.999 };
+  const L = buildLines(topo, U, J, F.place, o);
+  st.layers = L.layers; st.prims = L.prims; st.owners = L.owners; st.info = L.stats;
+  st.poses = buildPoses();
+  renderFlat(); renderStats(); updateSaveButtons();
+  view.geom = true; view.dirty = true;
+}
+
+/* the making steps follow the joints and where each line type goes */
+function makingSteps() {
+  const o = params(), J = st.lay.J, slots = st.layers.cut.length > 0, steps = [];
+  if ([o.rCut, o.rFold, o.rLabel, o.rContour].includes('ink')) steps.push('Draw the ink lines first, while the sheet is still whole.');
+  if (o.rCut === 'laser') {
+    const dotted = dottedFolds(), folds = o.rFold === 'laser' ? (dotted ? 'Cut the dotted folds' : 'Score the folds') : '';
+    steps.push(folds ? `${folds}${slots ? (dotted ? ' and the red slots' : ', cut the red slots') : ''}, then the black outline last.` : slots ? 'Cut the red slots, then the black outline last.' : 'Cut the black outline.');
+  } else steps.push(`Cut along the drawn outline${slots ? ' and the short slot lines' : ''} with a knife.`);
+  steps.push(o.rFold === 'off' ? 'Crease along every edge between two panels. Fold lines are switched off, so work from the folded preview.'
+    : `Crease every fold: blue lines are ridges on the side facing you, green lines are valleys.${o.rFold === 'ink' ? ' Run a blunt point along each drawn line first.' : ''}`);
+  if (J.count.lock) steps.push('Fold the net up. Each tab goes over the neighbouring panel and its arrow head pushes into the slot with the same number.');
+  if (J.count.flap) steps.push(`${J.count.lock ? 'Plain flaps are glued' : 'Fold the net up and glue each flap'} under the edge with the same number, working out from the largest panel.`);
+  if (J.count.none) steps.push(`Tape the ${J.count.lock || J.count.flap ? 'edges that have no tab' : 'open edges'} from the inside as you go.`);
+  if (J.count.lock) steps.push('Close the last edges from the outside. The barbs hold behind the slot, so those need no glue.');
+  else if (J.count.flap) steps.push('Leave the largest opening until last so you can still press the flaps from inside.');
+  return steps;
+}
+function renderStats() {
+  const { topo, unf: U, lay, info } = st, k = lay.k, c = lay.J.count;
+  const dim = a => ((topo.hi[a] - topo.lo[a]) * k).toFixed(0);
+  const rows = [
+    ['Folded size', `${dim(0)} × ${dim(1)} × ${dim(2)} mm`],
+    ['Scale', `${(k * 100).toFixed(k < 0.1 ? 1 : 0)}% of the model`],
+    ['Panels', `${topo.panels.length} from ${topo.tri.length / 3} faces`],
+    ['Folds', `${info.nm} mountain, ${info.nvl} valley`],
+    ['Joints', [c.lock && `${c.lock} locking`, c.flap && `${c.flap} glued`, c.none && `${c.none} open`].filter(Boolean).join(', ') || 'none needed'],
+    ['Cutting', `${(info.cutLen / 1000).toFixed(2)} m`],
+    ['Shortest edge', `${info.minEdge.toFixed(1)} mm`],
+  ];
+  if (U.npieces > 1) rows.splice(2, 0, ['Pieces', String(U.npieces)]);
+  const dl = $('stats');
+  dl.textContent = '';
+  for (const [a, b] of rows) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = a; dd.textContent = b; dl.append(dt, dd); }
+  const notes = [];
+  if (topo.bodies > 1) notes.push(`This model is ${topo.bodies} separate bodies, so each one unfolds as its own piece. Join them into one body in your CAD tool for a single skin.`);
+  else if (U.npieces > 1) notes.push(`No single net lay flat without overlapping itself, so the surface is cut as ${U.npieces} pieces on the one sheet. Fewer faces usually bring it back to one piece.`);
+  if (topo.open) notes.push('The model has open edges, so the folded object is open there too.');
+  if (!lay.fits) notes.push('The pieces do not all fit inside the margins. Use a larger sheet or fewer faces.');
+  if (info.minEdge < 6) notes.push('Some edges are shorter than 6 mm and will be fiddly to fold. Use fewer faces or a larger sheet.');
+  if (st.lay.J.count.none && $('joint').value !== 'none') notes.push(`${st.lay.J.count.none} ${st.lay.J.count.none === 1 ? 'edge has' : 'edges have'} no room for a tab: tape ${st.lay.J.count.none === 1 ? 'it' : 'them'} from inside${st.lay.J.count.none > 4 ? ', or use fewer faces, which opens the net up' : ''}.`);
+  const stab = $('stab');
+  stab.className = notes.length ? 'note warn' : 'note';
+  stab.textContent = notes.length ? notes.join(' ') : U.npieces === 1 ? 'The whole surface is one connected piece.' : '';
+  $('flatHint').textContent = `${f3(lay.W)} × ${f3(lay.H)} mm`;
+  $('jointNote').textContent = { lock: 'Each tab folds over the neighbouring panel and its arrow head pushes into a slot, where the barbs catch. Where a slot will not fit, that edge gets a glue flap.', flap: 'Each flap folds under the neighbouring panel and is glued there.', none: 'The net has no tabs. Hold the edges with tape on the inside.' }[$('joint').value];
+  const ol = $('steps');
+  ol.textContent = '';
+  for (const s of makingSteps()) { const li = document.createElement('li'); li.textContent = s; ol.append(li); }
+}
+
+const LEVELS = ['detail', 'unfold', 'layout'];
+let pending = null;
+function schedule(level) {
+  if (pending === null || LEVELS.indexOf(level) < LEVELS.indexOf(pending)) pending = level;
+  labels();
+}
+function compute(level) {
+  if (!st.base) return;
+  const from = LEVELS.indexOf(level);
+  if (from <= 0) runDetail();
+  if (from <= 1) runUnfold();
+  runLayout();
+  setStatus('');
+}
+function tick() {
+  if (!pending) { setTimeout(tick, 60); return; }
+  const lv = pending, slow = lv !== 'layout' && st.topo && st.topo.panels.length > 80;
+  pending = null;
+  if (slow) setStatus('Unfolding …');
+  /* a long unfold gets one frame first, so the message shows before the page is busy */
+  setTimeout(() => {
+    try { compute(lv); }
+    catch (err) { console.error(err); setStatus('Something went wrong while building the net: ' + err.message); }
+    setTimeout(tick, 60);
+  }, slow ? 30 : 0);
+}
+
+function setMesh(mesh, name, example) {
+  st.src = null; toolState();
+  const nt = mesh.idx.length / 3;
+  const w = weld(mesh.pos, mesh.idx, nt > 200000 ? 160 : 131071);
+  if (w.tri.length < 12) throw new Error('This model has too few faces to unfold.');
+  st.base = decimate(w, 600);
+  st.srcTris = w.tri.length / 3; st.name = name; st.example = example; st.R = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const max = st.base.tri.length / 3, d = $('detail');
+  d.max = max; d.min = Math.min(4, max);
+  d.value = st.base.lossless <= 240 ? Math.min(max, Math.max(4, st.base.lossless)) : Math.min(max, 60);
+  $('mName').textContent = name;
+  $('mTag').style.display = example ? '' : 'none';
+  $('mMeta').textContent = `${nt.toLocaleString('en-US')} triangles`;
+  labels(); compute('detail'); playFold();
+}
+
+async function loadFile(file) {
+  if (!file) return;
+  if (!/\.3mf$/i.test(file.name)) { setStatus('This tool reads 3MF files only. Export the model as .3mf and open it again.'); return; }
+  setStatus('Reading ' + file.name + ' …');
+  try {
+    const buf = await file.arrayBuffer(), mesh = await load3MF(buf);
+    await new Promise(r => setTimeout(r, 30));
+    setMesh(mesh, file.name.replace(/\.3mf$/i, ''), false);
+    st.src = { name: file.name, buf }; toolState();
+  } catch (err) {
+    console.error(err);
+    setStatus(err.message || 'This file could not be read.');
+  }
+}
+
+/* ---- saving ---- */
+const inFrame = !!(window.claude && typeof window.claude.use === 'function');
+let saver = null;
+if (inFrame) window.claude.use('downloads').then(ns => { saver = ns; }).catch(() => {});
+
+function fileName(which, ext) {
+  const d = new Date(), p2 = n => String(n).padStart(2, '0');
+  const base = (st.name || 'model').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'model';
+  return `${base}_net_${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}_v1_${which}.${ext || 'svg'}`;
+}
+function buildFile(which, fmt) {
+  const F = FORMATS[fmt] || FORMATS.svg, text = F.build(which);
+  return text ? { name: fileName(which, FORMATS[fmt] ? fmt : 'svg'), text, mime: F.mime } : null;
+}
+const hasDest = dest => !!st.layers && ELEMENTS.some(el => routeOf(el) === dest && st.layers[el.id].length);
+
+const SAVE_NOTES = {
+  svg: 'Millimetre units. Each line type has its own colour and group, so tools put it on its own layer. Laser, ink and combined files share the same sheet coordinates.',
+  lbrn2: 'Opens in LightBurn with a double-click: one named layer per line type, in run order, at the speeds and powers set below.',
+  dxf: 'Millimetre units, one DXF layer per line type, for CAD programs and cutters that do not read SVG.',
+};
+function canShareFile(name, mime) {
+  try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], name, { type: mime })] })); }
+  catch (e) { return false; }
+}
+function updateSaveButtons() {
+  const l = hasDest('laser'), i = hasDest('ink'), any = l || i, w = $('which');
+  w.options[0].disabled = !any; w.options[1].disabled = !l; w.options[2].disabled = !i;
+  if (any && w.selectedOptions[0].disabled) w.value = l && i ? 'both' : l ? 'laser' : 'ink';
+  for (const id of ['saveFile', 'copySvg', 'shareFile', 'sendLB', 'sendOpen']) $(id).disabled = !any;
+  const fmt = $('fmt').value;
+  $('saveNote').textContent = SAVE_NOTES[fmt] + (inFrame && fmt !== 'svg' ? ' This view saves it inside a zip.' : '');
+  $('shareFile').hidden = !canShareFile(fileName('both', fmt), FORMATS[fmt].mime);
+}
+
+function showCopy(name, text, copied) {
+  $('copyTitle').textContent = copied ? 'Copied to the clipboard' : 'Copy this text';
+  $('copyMsg').textContent = `This view cannot save files directly. Paste the text into a plain text file and name it ${name}.`;
+  $('copyText').value = text;
+  $('copyDlg').showModal();
+}
+
+/* a zip with one stored file, for views that only let certain file types through */
+function crc32(bytes) {
+  let t = crc32.t;
+  if (!t) { t = crc32.t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } }
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = t[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function zipOne(name, text) {
+  const enc = new TextEncoder(), nm = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+  const d = new Date(), time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const out = new Uint8Array(30 + nm.length + data.length + 46 + nm.length + 22), v = new DataView(out.buffer);
+  let o = 0;
+  v.setUint32(o, 0x04034b50, true); v.setUint16(o + 4, 20, true); v.setUint16(o + 6, 0x0800, true); v.setUint16(o + 8, 0, true);
+  v.setUint16(o + 10, time, true); v.setUint16(o + 12, date, true); v.setUint32(o + 14, crc, true); v.setUint32(o + 18, data.length, true); v.setUint32(o + 22, data.length, true);
+  v.setUint16(o + 26, nm.length, true); v.setUint16(o + 28, 0, true); out.set(nm, o + 30); out.set(data, o + 30 + nm.length);
+  const cd = 30 + nm.length + data.length; o = cd;
+  v.setUint32(o, 0x02014b50, true); v.setUint16(o + 4, 20, true); v.setUint16(o + 6, 20, true); v.setUint16(o + 8, 0x0800, true); v.setUint16(o + 10, 0, true);
+  v.setUint16(o + 12, time, true); v.setUint16(o + 14, date, true); v.setUint32(o + 16, crc, true); v.setUint32(o + 20, data.length, true); v.setUint32(o + 24, data.length, true);
+  v.setUint16(o + 28, nm.length, true); v.setUint32(o + 42, 0, true); out.set(nm, o + 46);
+  o = cd + 46 + nm.length;
+  v.setUint32(o, 0x06054b50, true); v.setUint16(o + 8, 1, true); v.setUint16(o + 10, 1, true); v.setUint32(o + 12, 46 + nm.length, true); v.setUint32(o + 16, cd, true);
+  return out;
+}
+
+async function save() {
+  const fmt = $('fmt').value, f = buildFile($('which').value, fmt);
+  if (!f) return;
+  if (!inFrame) {
+    const url = URL.createObjectURL(new Blob([f.text], { type: f.mime }));
+    const a = document.createElement('a');
+    a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    return;
+  }
+  if (saver) {
+    try {
+      if (fmt === 'svg') await saver.save({ filename: f.name, data: f.text });
+      else await saver.save({ filename: f.name.replace(/\.(\w+)$/, '_$1.zip'), data: new Blob([zipOne(f.name, f.text)]) });
+      return;
+    } catch (err) { if (err && err.code === 'declined') return; }
+  }
+  let copied = false;
+  try { await navigator.clipboard.writeText(f.text); copied = true; } catch (e) { /* shown in the dialog instead */ }
+  showCopy(f.name, f.text, copied);
+}
+
+function sendNote(msg, warn) {
+  const n = $('sendNote');
+  n.className = warn ? 'note warn' : 'note';
+  n.textContent = '';
+  /* text between backticks is shown as code */
+  String(msg || '').split('`').forEach((part, i) => {
+    if (i % 2) { const c = document.createElement('code'); c.textContent = part; n.append(c); } else n.append(part);
+  });
+}
+
+async function copySvg() {
+  const which = $('which').value, text = buildSVG(which);
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    sendNote('SVG copied. Paste it into LightBurn, Inkscape or another drawing tool.');
+  } catch (e) { showCopy(fileName(which, 'svg'), text, false); }
+}
+
+async function share() {
+  const f = buildFile($('which').value, $('fmt').value);
+  if (!f) return;
+  try { await navigator.share({ files: [new File([f.text], f.name, { type: f.mime })], title: f.name }); }
+  catch (err) { if (err && err.name !== 'AbortError') sendNote('This browser could not share the file. Use Save file instead.', true); }
+}
+
+/* ---- the local helper: a small program on this computer that hands files to apps ---- */
+const helper = { base: null, apps: [] };
+const servedLocally = location.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const NO_HELPER = 'No helper is running on this computer. Start it with `python3 kirigami_helper.py` and use the page it opens. Without it, save a LightBurn project: it opens in LightBurn with a double-click.';
+async function findHelper(asked) {
+  /* a hosted copy of the page only looks for the helper when you press a send button */
+  const bases = servedLocally ? [''] : asked && !inFrame && /^https?:$/.test(location.protocol) ? ['http://127.0.0.1:8112'] : [];
+  for (const base of bases) {
+    try {
+      const j = await (await fetch(base + '/api/status', { cache: 'no-store' })).json();
+      if (j && j.ok && j.helper) { helper.base = base; helper.apps = j.apps || []; renderSend(); return true; }
+    } catch (e) { /* not there */ }
+  }
+  helper.base = null; helper.apps = [];
+  renderSend();
+  return false;
+}
+function renderSend() {
+  if (inFrame) {
+    $('sendBox').hidden = true;
+    if (!$('sendNote').textContent) sendNote('Sending straight into an app works when this page runs from the helper on your own computer. Here, save a LightBurn project and open it.');
+    return;
+  }
+  const up = helper.base !== null, others = helper.apps.filter(a => a.id !== 'lightburn');
+  $('sendOther').hidden = !(up && others.length);
+  const sel = $('sendApp'), keep = sel.value;
+  sel.textContent = '';
+  for (const a of others) { const o = document.createElement('option'); o.value = a.id; o.textContent = a.name; sel.append(o); }
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+async function sendTo(appId) {
+  if (!(await findHelper(true))) { sendNote(NO_HELPER, true); return; }
+  const app = helper.apps.find(a => a.id === appId);
+  if (!app) { sendNote(appId === 'lightburn' ? 'LightBurn was not found on this computer.' : 'That app was not found on this computer.', true); return; }
+  let fmt = appId === 'lightburn' ? 'lbrn2' : $('fmt').value;
+  if (!app.ext.includes('.' + fmt)) fmt = 'svg';
+  const f = buildFile($('which').value, fmt);
+  if (!f) return;
+  sendNote('Sending ' + f.name + ' …');
+  try {
+    const r = await fetch(helper.base + '/api/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ app: appId, name: f.name, text: f.text, add: appId === 'lightburn' && $('lbAdd').checked }),
+    });
+    const j = await r.json();
+    sendNote(j.ok ? j.message : (j.error || 'The helper could not send the file.'), !j.ok);
+  } catch (e) { sendNote('The helper stopped answering. Start it again and send once more.', true); }
+}
+
+/* LightBurn settings stay put between visits where the browser allows it */
+const LB_FIELDS = ['lbCutS', 'lbCutP', 'lbOutS', 'lbOutP', 'lbFoldS', 'lbFoldP', 'lbPenS', 'lbPenP', 'lbX', 'lbY'];
+function loadLB() {
+  try {
+    /* this tool keeps its own settings; the first time, it starts from the pop-up maker's */
+    const saved = JSON.parse(localStorage.getItem('kirigami.object.lightburn') || localStorage.getItem('kirigami.lightburn') || '{}');
+    for (const id of LB_FIELDS) if (saved[id] != null && Number.isFinite(+saved[id])) $(id).value = saved[id];
+  } catch (e) { /* storage is off in this view */ }
+}
+function storeLB() {
+  try { localStorage.setItem('kirigami.object.lightburn', JSON.stringify({ ...Object.fromEntries(LB_FIELDS.map(id => [id, $(id).value])) })); }
+  catch (e) { /* storage is off in this view */ }
+}
+
+/* ---- wiring ---- */
+function wire() {
+  const rail = $('rail');
+  const onCtl = e => {
+    const t = e.target;
+    if (!t.id || t.id === 'file') return;
+    if (t.dataset.level === 'none') { if (LB_FIELDS.includes(t.id)) storeLB(); updateSaveButtons(); if (t.id === 'perf' && st.lay) renderStats(); return; }
+    if (t.id === 'preset') {
+      if (t.value !== 'custom') { const [w, h] = t.value.split('x'); $('sheetW').value = w; $('sheetH').value = h; }
+    } else if (t.id === 'sheetW' || t.id === 'sheetH') {
+      const key = $('sheetW').value + 'x' + $('sheetH').value;
+      $('preset').value = [...$('preset').options].some(o => o.value === key) ? key : 'custom';
+    }
+    schedule(t.dataset.level || 'layout');
+  };
+  rail.addEventListener('input', onCtl);
+  rail.addEventListener('change', onCtl);
+  rail.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.rot) {
+      st.R = b.dataset.rot === 'reset' ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : mul3(ROT[b.dataset.rot], st.R);
+      schedule('detail');
+    } else if (b.dataset.preset) {
+      const set = { both: ['laser', 'laser', 'ink', 'ink'], laser: ['laser', 'laser', 'off', 'off'], ink: ['ink', 'ink', 'ink', 'ink'] }[b.dataset.preset];
+      ['rCut', 'rFold', 'rLabel', 'rContour'].forEach((id, i) => { $(id).value = set[i]; });
+      schedule('layout');
+    } else if (b.id === 'saveFile') save();
+    else if (b.id === 'copySvg') copySvg();
+    else if (b.id === 'shareFile') share();
+    else if (b.id === 'sendLB') sendTo('lightburn');
+    else if (b.id === 'sendOpen') sendTo($('sendApp').value);
+  });
+  $('pick').addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
+  $('useExample').addEventListener('click', () => { setStatus(''); setMesh(exampleMesh(), 'Example house', true); });
+  $('fold').addEventListener('input', e => { anim = null; setFold(+e.target.value / 100); });
+  $('replay').addEventListener('click', playFold);
+  $('copyClose').addEventListener('click', () => $('copyDlg').close());
+  $('copyAgain').addEventListener('click', () => { navigator.clipboard.writeText($('copyText').value).catch(() => $('copyText').select()); });
+  const drop = $('drop');
+  window.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  window.addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
+  window.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); loadFile(e.dataTransfer.files[0]); });
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  if (mq.addEventListener) mq.addEventListener('change', () => renderFlat());
+}
+
+wire();
+loadLB();
+renderSend();
+if (servedLocally) { $('otherTool').hidden = false; findHelper(false); window.addEventListener('focus', () => findHelper(false)); }
+initGL();
+labels();
+try { setMesh(exampleMesh(), 'Example house', true); } catch (err) { console.error(err); setStatus('Something went wrong while building the net: ' + err.message); }
+tick();
+requestAnimationFrame(frame);
+
+/* small handle for tests and tinkering */
+
+/* ---------- other Bits to Atoms tools: /tools/nav.js adds window.B2ATools where the tools are published ---------- */
+const TOOLS = window.B2ATools || null;
+const TOOL_NOTE = $('toolNote').textContent;
+function toolSay(msg) { $('toolNote').textContent = msg || TOOL_NOTE; }
+function toolState() {
+  for (const b of document.querySelectorAll('#toolBtns [data-src]')) { b.disabled = !st.src; b.title = st.src ? '' : 'Open your own 3MF first: the example is not a file.'; }
+}
+function toolButton(label, needsSrc, fn) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn'; b.textContent = label;
+  if (needsSrc) b.dataset.src = '1';
+  b.addEventListener('click', async () => {
+    b.disabled = true; toolSay('Opening …');
+    try { await fn(); } catch (err) { console.error(err); toolSay(err.message || 'That did not work.'); }
+    b.disabled = false; toolState();
+  });
+  $('toolBtns').append(b);
+}
+function toolFile() { return { kind: '3mf', name: st.src.name, type: 'model/3mf', data: st.src.buf }; }
+/* the net as a grey picture of the sheet: each face as dark as it looks lit from one side, tabs left white */
+function shadeImage() {
+  const { W, H } = st.lay, px = Math.min(10, 2600 / Math.max(W, H));
+  const c = document.createElement('canvas');
+  c.width = Math.round(W * px); c.height = Math.round(H * px);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.lineWidth = 1; g.lineJoin = 'round';
+  for (const t of st.prims.tris) {
+    if (t.tab) continue;
+    const n = st.topo.panels[st.owners[t.o].panel].n, d = Math.max(0, -0.30 * n[0] - 0.56 * n[1] + 0.77 * n[2]);
+    /* four even tones, each in the middle of one of hatchlab's crosshatch steps (0.15, 0.38, 0.6, 0.8 at gamma 1.1):
+       a tone on a step would come out blotchy. The face towards the light stays bare. */
+    const dark = d < 0.2 ? 0.70 : d < 0.45 ? 0.49 : d < 0.7 ? 0.26 : 0.07;
+    const v = Math.round(255 * (1 - Math.pow(dark, 1 / 1.1))), q = t.p;
+    g.fillStyle = g.strokeStyle = 'rgb(' + v + ',' + v + ',' + v + ')';
+    g.beginPath(); g.moveTo(q[0] * px, (H - q[1]) * px); g.lineTo(q[2] * px, (H - q[3]) * px); g.lineTo(q[4] * px, (H - q[5]) * px); g.closePath();
+    g.fill(); g.stroke();
+  }
+  return new Promise(ok => c.toBlob(ok, 'image/png'));
+}
+function initTools() {
+  if (!TOOLS) return;
+  $('otherTool').hidden = true;      /* the bar links to the pop-up maker */
+  TOOLS.receive().then(item => { if (item && item.kind === '3mf') loadFile(new File([item.data], /\.3mf$/i.test(item.name) ? item.name : item.name + '.3mf')); });
+  const can = (kind, id) => TOOLS.targets(kind).some(t => t.id === id);
+  if (can('image', 'hatchlab')) toolButton('Shade the faces in hatchlab', false, async () => {
+    const base = (st.name || 'model').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'model';
+    await TOOLS.send('hatchlab', { kind: 'image', name: base + '_net_shading.png', type: 'image/png', data: await shadeImage(), meta: { W: st.lay.W, H: st.lay.H, title: st.name + ' net' } });
+  });
+  if (can('3mf', 'kirigami-popup')) toolButton('Open this model in the pop-up maker', true, () => TOOLS.send('kirigami-popup', toolFile()));
+  if (!$('toolBtns').children.length) return;
+  $('toolSec').hidden = false; toolState();
+}
+initTools();
+
+window.kirigamiObject = {
+  state: st, frameBasis, buildSVG, buildLBRN, buildDXF, buildFile, zipOne, weld, decimate, buildTopo, searchUnfold, allOverlaps, netCoords,
+  loadBuffer: async (buf, name) => setMesh(await load3MF(buf), name || 'model', false),
+  setMesh: (pos, idx, name) => setMesh({ pos: Float32Array.from(pos), idx: Uint32Array.from(idx) }, name || 'model', false),
+  recompute: () => compute('detail'),
+};
+})();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
